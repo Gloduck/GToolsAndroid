@@ -81,7 +81,8 @@ final class EditorBridge implements Closeable {
         script.append("const guard = '").append(guard).append("';\n");
         script.append("const landscapeCss = ").append(JSONObject.quote(readAsset("landscape.css"))).append(";\n");
         for (String file : MODULES) script.append(readAsset(file)).append('\n');
-        return script.append(readAsset("start.js")).append("\n})();").toString();
+        return script.append(readAsset("start.js")).append("\n})();\n//# sourceURL=")
+                .append(RequestLog.SCRIPT_URL).toString();
     }
 
     private void receive(String data, JavaScriptReplyProxy proxy) {
@@ -133,6 +134,9 @@ final class EditorBridge implements Closeable {
         switch (op) {
             case "request":
                 activity.requests.record(args);
+                break;
+            case "request.body":
+                activity.requests.appendBody(args);
                 break;
             case "exception":
                 activity.requests.exception(args);

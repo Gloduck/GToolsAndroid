@@ -35,7 +35,11 @@ import java.util.Objects;
 
 /** 仅在主线程保存当前编辑器的最近请求和控制台日志，不落盘，不保留桥接消息本身。 */
 final class RequestLog {
+    static final String SCRIPT_URL = "gtools://editor/startup.js";
     private static final int LIMIT = 100;
+    // 请求条数无法限制大文件占用。按可用堆大小控制正文总量，内存不足时先释放旧正文。
+    private static final long BODY_CHAR_LIMIT = Runtime.getRuntime().maxMemory() / 16;
+    private long bodyChars;
     private final ArrayDeque<Issue> issues = new ArrayDeque<>();
     private long nextIssueId;
     private long revision;
@@ -70,6 +74,14 @@ final class RequestLog {
         int status;
         boolean sse;
         String phase;
+        String statusText = "";
+        String requestHeaders;
+        String responseHeaders;
+        String responseUrl;
+        String error;
+        StringBuilder requestBody = new StringBuilder();
+        StringBuilder responseBody = new StringBuilder();
+        boolean released;
         long headers = -1;
         long elapsed;
         long updated;
@@ -90,33 +102,26 @@ final class RequestLog {
         }
 
         @Override String heading() {
-            return method + (status > 0 ? "   " + status : "") + "   " + description();
+            String code = status > 0 ? "   " + status + (statusText.isEmpty() ? "" : " " + statusText) : "";
+            String state = pending() ? "pending" : "done".equals(phase) ? "" : phase;
+            return method + code + (state.isEmpty() ? "" : "   " + state);
         }
 
         @Override String text() { return url; }
 
-        String description() {
-            switch (status) {
-                case 400: return "请求参数有误";
-                case 401: return "身份验证失败";
-                case 403: return "服务器拒绝访问";
-                case 404: return "未找到资源";
-                case 408: return "请求超时";
-                case 413: return "请求过大";
-                case 429: return "请求过于频繁";
-                case 500: return "服务器内部错误";
-                case 502: return "网关错误";
-                case 503: return "服务不可用";
-                case 504: return "网关超时";
+        @Override String fullText() {
+            StringBuilder text = new StringBuilder(super.fullText());
+            if (!TextUtils.isEmpty(responseUrl) && !url.equals(responseUrl)) {
+                text.append("\n\n响应地址\n").append(responseUrl);
             }
-            switch (phase) {
-                case "start": return "请求中";
-                case "headers": return sse ? "接收流中" : "已收响应头";
-                case "done": return failed() ? "请求失败" : sse ? "流已结束" : "已完成";
-                case "timeout": return "超时";
-                case "abort": return "已取消";
-                default: return "resource".equals(kind) ? "资源加载失败" : status == 0 ? "未收到响应" : "响应读取失败";
-            }
+            if (!TextUtils.isEmpty(error)) text.append("\n\n").append(error);
+            if (!TextUtils.isEmpty(requestHeaders)) text.append("\n\n请求头\n").append(requestHeaders);
+            if (!TextUtils.isEmpty(responseHeaders)) text.append("\n\n响应头\n").append(responseHeaders);
+            return text.toString();
+        }
+
+        int bodyLength() {
+            return requestBody.length() + responseBody.length();
         }
 
         @Override String detail() {
@@ -136,8 +141,10 @@ final class RequestLog {
         Entry entry = entries.get(id);
         if ("start".equals(phase) || ("resource".equals(kind) && "error".equals(phase))) {
             entry = new Entry(id, clock.format(new Date()), kind, args.optString("method"), args.optString("url"));
-            entries.put(id, entry);
-            if (entries.size() > LIMIT) entries.remove(entries.keySet().iterator().next());
+            entry.requestHeaders = args.optString("requestHeaders");
+            Entry old = entries.put(id, entry);
+            if (entries.size() > LIMIT) old = entries.remove(entries.keySet().iterator().next());
+            if (old != null) bodyChars -= old.bodyLength();
         } else if (entry == null || !entry.pending()) {
             // 清空或淘汰之后，长连接的迟到事件不得把旧请求加回来。
             return;
@@ -148,34 +155,67 @@ final class RequestLog {
         entry.status = args.optInt("status");
         entry.updated = SystemClock.elapsedRealtime();
         entry.elapsed = args.optLong("elapsed");
-        if ("headers".equals(phase)) entry.headers = entry.elapsed;
+        entry.error = args.optString("error");
+        if ("headers".equals(phase)) {
+            entry.headers = entry.elapsed;
+            entry.statusText = args.optString("statusText");
+            entry.responseUrl = args.optString("responseUrl");
+            entry.responseHeaders = args.optString("responseHeaders");
+        }
+    }
+
+    void appendBody(JSONObject args) {
+        // JSON 和 Blob 的副本可能晚于完成事件到达，已清空的条目不再创建。
+        Entry entry = entries.get(args.optInt("id"));
+        if (entry == null || entry.released) return;
+        String text = args.optString("text");
+        if (bodyChars + text.length() > BODY_CHAR_LIMIT) {
+            for (Entry old : entries.values()) {
+                if (old.bodyLength() == 0) continue;
+                bodyChars -= old.bodyLength();
+                old.requestBody = new StringBuilder();
+                old.responseBody = new StringBuilder();
+                old.released = true;
+                if (bodyChars + text.length() <= BODY_CHAR_LIMIT) break;
+            }
+            if (entry.released) return;
+        }
+        StringBuilder body = "requestBody".equals(args.optString("field")) ? entry.requestBody : entry.responseBody;
+        body.append(text);
+        bodyChars += text.length();
     }
 
     private static final class Issue extends Line {
         final MessageLevel level;
         final String category;
-        final String message;
+        String message;
         String location;
-        final String stack;
+        String stack;
+        final boolean consoleCall;
         final long received = SystemClock.elapsedRealtime();
         boolean paired;
 
-        Issue(long id, String time, MessageLevel level, String category, String message, String location, String stack) {
+        Issue(long id, String time, MessageLevel level, String category, String message, String location, String stack,
+              boolean consoleCall) {
             super(id, time);
             this.level = level;
             this.category = category;
             this.message = message;
             this.location = location;
             this.stack = stack;
+            this.consoleCall = consoleCall;
         }
 
         @Override boolean failed() { return level == MessageLevel.ERROR; }
         boolean fromPage() { return stack != null; }
         @Override String heading() { return category + "   " + time; }
-        @Override String text() { return message; }
+        @Override String text() {
+            int lineBreak = message.indexOf('\n');
+            return lineBreak < 0 ? message : message.substring(0, lineBreak);
+        }
         @Override String detail() { return location; }
         @Override String fullText() {
-            return TextUtils.isEmpty(stack) ? super.fullText() : super.fullText() + "\n\n" + stack;
+            return heading() + "\n" + location + "\n\n" + message + (TextUtils.isEmpty(stack) ? "" : "\n\n" + stack);
         }
     }
 
@@ -188,27 +228,46 @@ final class RequestLog {
             case TIP: category = "提示"; break;
             default: category = "日志";
         }
-        issue(message.messageLevel(), category, message.message(), message.sourceId(), message.lineNumber(), 0, null);
+        issue(message.messageLevel(), category, message.message(), message.sourceId(), message.lineNumber(), 0, null,
+                message.messageLevel() == MessageLevel.ERROR && SCRIPT_URL.equals(message.sourceId()));
     }
 
     void exception(JSONObject args) {
-        issue(MessageLevel.ERROR, args.optBoolean("rejected") ? "未处理的 Promise 拒绝" : "未捕获的异常",
+        boolean consoleCall = args.optBoolean("console");
+        String category = consoleCall ? "错误" : args.optBoolean("rejected") ? "未处理的 Promise 拒绝" : "未捕获的异常";
+        issue(MessageLevel.ERROR, category,
                 args.optString("message"), args.optString("source"), args.optInt("line"), args.optInt("column"),
-                args.optString("stack"));
+                args.optString("stack"), consoleCall);
     }
 
-    private void issue(MessageLevel level, String category, String message, String source, int line, int column, String stack) {
+    private void issue(MessageLevel level, String category, String message, String source, int line, int column,
+                       String stack, boolean consoleCall) {
         String location = TextUtils.isEmpty(source) ? "网页脚本" : source;
         if (line > 0) location += "  第 " + line + " 行";
         if (column > 0) location += "，第 " + column + " 列";
         revision++;
-        Issue current = new Issue(--nextIssueId, clock.format(new Date()), level, category, message, location, stack);
+        Issue current = new Issue(--nextIssueId, clock.format(new Date()), level, category, message, location, stack, consoleCall);
+        // console.error 的原文和调用栈分两路到达，同一来源按调用顺序配对，允许连续打印相同消息。
+        if (consoleCall) {
+            for (Issue other : issues) {
+                if (!other.consoleCall || other.paired || other.fromPage() == current.fromPage()) continue;
+                if (current.received - other.received > 2000) continue;
+                if (current.fromPage()) {
+                    other.location = location;
+                    other.stack = stack;
+                } else {
+                    other.message = message;
+                }
+                other.paired = true;
+                return;
+            }
+        }
         // WebView 和页面会分别上报同一次异常。仅在两路之间一对一合并，保留页面的堆栈。
-        if (current.failed() && (current.fromPage() || message.startsWith("Uncaught "))) {
+        if (!consoleCall && current.failed() && (current.fromPage() || message.startsWith("Uncaught "))) {
             for (Iterator<Issue> it = issues.descendingIterator(); it.hasNext();) {
                 Issue other = it.next();
                 if (current.received - other.received > 2000) break;
-                if (other.paired || !other.failed() || other.fromPage() == current.fromPage()) continue;
+                if (other.consoleCall || other.paired || !other.failed() || other.fromPage() == current.fromPage()) continue;
                 Issue page = current.fromPage() ? current : other;
                 Issue nativeLog = current.fromPage() ? other : current;
                 if (!nativeLog.message.startsWith("Uncaught ")) continue;
@@ -228,19 +287,91 @@ final class RequestLog {
 
     void clear() {
         revision++;
-        entries.clear();
+        clearRequests();
         issues.clear();
     }
 
+    private void clearRequests() {
+        entries.clear();
+        bodyChars = 0;
+    }
+
+    private static RadioButton addTab(RadioGroup group, String label) {
+        RadioButton tab = new RadioButton(group.getContext());
+        tab.setText(label);
+        group.addView(tab, new RadioGroup.LayoutParams(0, -2, 1));
+        return tab;
+    }
+
     private static void showDetail(MainActivity activity, Line item, int padding) {
+        LinearLayout panel = new LinearLayout(activity);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        RadioGroup tabs = new RadioGroup(activity);
+        tabs.setOrientation(LinearLayout.HORIZONTAL);
+        tabs.setPadding(padding, 0, padding, 0);
+        RadioButton overview = addTab(tabs, "概览");
+        RadioButton request = addTab(tabs, "请求体");
+        addTab(tabs, "响应体");
+        overview.setChecked(true);
+        Entry entry = item instanceof Entry ? (Entry) item : null;
+        if (entry != null && !"resource".equals(entry.kind)) panel.addView(tabs);
+
         TextView text = new TextView(activity);
         text.setPadding(padding, padding, padding, padding);
-        text.setText(item.fullText());
         text.setTextIsSelectable(true);
+        text.setTypeface(Typeface.MONOSPACE);
+        text.setTextSize(14);
         ScrollView scroll = new ScrollView(activity);
         scroll.addView(text);
-        new AlertDialog.Builder(activity).setTitle(item instanceof Issue ? "控制台详情" : "请求详情")
-                .setView(scroll).setPositiveButton("关闭", null).show();
+        // 请求和响应长短差异很大，切换时保持标签栏位置不变。
+        int height = Math.round(activity.getResources().getDisplayMetrics().heightPixels * 0.52f);
+        panel.addView(scroll, new LinearLayout.LayoutParams(-1, height, 1));
+        AlertDialog dialog = new AlertDialog.Builder(activity).setTitle(entry == null ? "控制台详情" : "请求详情")
+                .setView(panel).setNeutralButton("上一页", null).setNegativeButton("下一页", null)
+                .setPositiveButton("关闭", null).show();
+        View previous = dialog.getButton(AlertDialog.BUTTON_NEUTRAL);
+        View next = dialog.getButton(AlertDialog.BUTTON_NEGATIVE);
+
+        // 大段 JSON 分页排版，避免打开详情时主线程一次测量整个响应。
+        class Detail implements Runnable {
+            private static final int PAGE = 16384;
+            private int page;
+            private CharSequence content() {
+                if (entry == null || overview.isChecked()) return item.fullText();
+                if (entry.released) return "正文已从内存中释放";
+                return request.isChecked() ? entry.requestBody : entry.responseBody;
+            }
+            private int boundary(CharSequence value, int offset) {
+                if (offset >= value.length()) return value.length();
+                if (offset > 0 && Character.isSurrogatePair(value.charAt(offset - 1), value.charAt(offset))) return offset - 1;
+                return offset;
+            }
+            void showPage(int index) {
+                page = index;
+                render();
+                scroll.scrollTo(0, 0);
+            }
+            void render() {
+                CharSequence value = content();
+                if (page * PAGE >= value.length()) page = 0;
+                int start = boundary(value, page * PAGE);
+                int end = boundary(value, (page + 1) * PAGE);
+                CharSequence part = value.subSequence(start, end);
+                if (!TextUtils.equals(part, text.getText())) text.setText(part);
+                previous.setVisibility(page > 0 ? View.VISIBLE : View.GONE);
+                next.setVisibility(end < value.length() ? View.VISIBLE : View.GONE);
+            }
+            @Override public void run() {
+                render();
+                if (entry != null && dialog.isShowing()) panel.postDelayed(this, 1000);
+            }
+        }
+        Detail detail = new Detail();
+        previous.setOnClickListener(view -> detail.showPage(detail.page - 1));
+        next.setOnClickListener(view -> detail.showPage(detail.page + 1));
+        tabs.setOnCheckedChangeListener((group, id) -> detail.showPage(0));
+        dialog.setOnDismissListener(ignored -> panel.removeCallbacks(detail));
+        detail.run();
     }
 
     void show(MainActivity activity) {
@@ -250,12 +381,8 @@ final class RequestLog {
         panel.setPadding(padding, 0, padding, 0);
         RadioGroup tabs = new RadioGroup(activity);
         tabs.setOrientation(LinearLayout.HORIZONTAL);
-        RadioButton network = new RadioButton(activity);
-        network.setText("网络请求");
-        RadioButton console = new RadioButton(activity);
-        console.setText("控制台");
-        tabs.addView(network, new RadioGroup.LayoutParams(0, -2, 1));
-        tabs.addView(console, new RadioGroup.LayoutParams(0, -2, 1));
+        RadioButton network = addTab(tabs, "网络请求");
+        RadioButton console = addTab(tabs, "控制台");
         network.setChecked(true);
         panel.addView(tabs);
         LinearLayout filters = new LinearLayout(activity);
@@ -302,7 +429,7 @@ final class RequestLog {
                 .setNeutralButton("清空本页", null).setNegativeButton("刷新", null)
                 .setPositiveButton("关闭", null).show();
         dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(view -> {
-            if (console.isChecked()) issues.clear(); else entries.clear();
+            if (console.isChecked()) issues.clear(); else clearRequests();
             refresh.run();
         });
         dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setOnClickListener(view -> refresh.run());
@@ -360,7 +487,7 @@ final class RequestLog {
                 heading.setTypeface(Typeface.DEFAULT_BOLD);
                 row.addView(heading);
                 TextView text = new TextView(parent.getContext());
-                text.setMaxLines(3);
+                text.setSingleLine();
                 text.setEllipsize(TextUtils.TruncateAt.END);
                 row.addView(text);
                 TextView detail = new TextView(parent.getContext());
