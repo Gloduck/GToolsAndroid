@@ -498,9 +498,11 @@ final class RequestLog {
             }
             Line entry = getItem(position);
             boolean warning = entry instanceof Issue && ((Issue) entry).level == MessageLevel.WARNING;
+            boolean cancelled = entry instanceof Entry && "cancel".equals(((Entry) entry).phase);
             TextView heading = (TextView) row.getChildAt(0);
             heading.setText(entry.heading());
             heading.setTextColor(entry.failed() ? Color.rgb(255, 146, 146)
+                    : cancelled ? Color.LTGRAY
                     : warning || entry.pending() ? Color.rgb(255, 208, 120) : Color.rgb(104, 222, 199));
             ((TextView) row.getChildAt(1)).setText(entry.text());
             ((TextView) row.getChildAt(2)).setText(entry.detail());

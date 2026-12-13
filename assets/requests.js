@@ -105,7 +105,7 @@ function installRequests(call) {
             value: function (...args) {
                 const result = original.apply(this, args);
                 if (this === target) {
-                    try { observe(result); } catch { /* 不干预调用方 */ }
+                    try { observe(result, args[0]); } catch { /* 不干预调用方 */ }
                 }
                 return result;
             },
@@ -126,7 +126,12 @@ function installRequests(call) {
         }
         const done = () => end('done');
         const failed = error => end(failure(error), error);
-        const cancelled = () => end('abort');
+        // 读完业务消息也会主动结束流。无原因的 cancel 只表示停止读取，不能据此判为请求失败。
+        const cancelled = (_, reason) => {
+            if (reason === undefined) end('cancel');
+            else if (reason?.name) failed(reason);
+            else end('abort', reason);
+        };
         function watch(body) {
             after(body, 'getReader', reader => {
                 let released = false;

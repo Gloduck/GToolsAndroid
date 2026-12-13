@@ -470,6 +470,38 @@ test('大 JSON 流跟随页面消费，取消后不会有日志副本继续拉�
     await reader.read();
     await reader.cancel();
     assert.ok(canceled);
-    assert.equal(logs.at(-1).phase, 'abort');
+    await settle();
+    assert.deepEqual(logs.map(log => log.phase), ['start', 'headers', 'cancel']);
     await checkBody(logs[0].id, 'responseBody', '{"data":[');
 });
+
+for (const [scenario, reason, phase] of [
+    ['收到结束消息后主动停止读取', undefined, 'cancel'],
+    ['因业务错误停止读取', new Error('解析事件失败'), 'error'],
+    ['用户中止请求', new DOMException('已中止', 'AbortError'), 'abort'],
+]) {
+    test('SSE ' + scenario + '，只记录一次结束并保留已读正文', async () => {
+        const text = reason ? 'data: 部分结果\n\n' : 'data: 完整结果\n\ndata: [DONE]\n\n';
+        // 服务端尚未关闭连接，页面根据已收到的事件决定何时停止读取。
+        const stream = new ReadableStream({
+            start(controller) { controller.enqueue(new TextEncoder().encode(text)); },
+        });
+        const {page, logs, checkBody} = setup(async () => new Response(stream, {
+            headers: {'Content-Type': 'text/event-stream'},
+        }));
+        const reader = (await page.fetch('/stream')).body.getReader();
+        const {done, value} = await reader.read();
+        assert.equal(done, false);
+        assert.equal(new TextDecoder().decode(value), text);
+        if (reason === undefined) await reader.cancel();
+        else await reader.cancel(reason);
+        await reader.closed;
+        await settle();
+        assert.deepEqual(logs.map(log => log.phase), ['start', 'headers', phase]);
+        const end = logs.at(-1);
+        assert.equal(end.status, 200);
+        assert.equal(end.sse, true);
+        if (phase === 'error') assert.ok(end.error?.includes(reason.stack), '缺少业务错误的原始堆栈');
+        await checkBody(logs[0].id, 'responseBody', text);
+    });
+}
