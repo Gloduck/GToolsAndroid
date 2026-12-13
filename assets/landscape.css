@@ -1,0 +1,58 @@
+/* 仅收起编辑器空白页标题下的存储说明。 */
+.code-editor-view.app-shell .empty-state > h2 + p { display: none; }
+
+@media (orientation: landscape) and (max-height: 540px) {
+    /* 让导航栏按实际按钮数伸缩，空间不够时可以滚动。 */
+    .code-editor-view.app-shell { grid-template-rows: minmax(0, 1fr); }
+    .code-editor-view.app-shell .activity-bar {
+        min-height: 0;
+        overflow-y: auto;
+        padding: 3px 0;
+        gap: 2px;
+        scrollbar-width: none;
+    }
+    .code-editor-view.app-shell .activity-button {
+        min-height: 36px;
+        width: auto;
+        margin: 0 3px;
+        border: 0;
+        border-radius: 10px;
+    }
+    .code-editor-view.app-shell .activity-button.active {
+        color: var(--accent-strong);
+        background: var(--button-hover);
+    }
+    .code-editor-view.app-shell .empty-state {
+        padding: 6px;
+        gap: 6px;
+        place-content: safe center;
+        overflow-y: auto;
+    }
+    .code-editor-view.app-shell .empty-state h2 { font-size: 20px; line-height: 1.25; }
+
+    /* 只压缩必要的面板和输入区，沿用网页的工具栏、标签和选项布局。 */
+    .code-editor-view.app-shell .ai-panel-header { padding: 5px 10px; }
+    .code-editor-view.app-shell .ai-session-toolbar { margin-bottom: 5px; padding-block: 4px; }
+    .code-editor-view.app-shell .ai-chat-form {
+        grid-template-columns: minmax(0, 1fr) auto;
+        align-items: center;
+        gap: 5px;
+        padding: 6px 8px;
+        max-height: 48dvh;
+        overflow-y: auto;
+    }
+    .code-editor-view.app-shell .ai-chat-form > textarea {
+        min-width: 0;
+        min-height: 40px;
+        height: clamp(48px, 14dvh, 68px);
+    }
+    .code-editor-view.app-shell .ai-chat-submit-row { grid-area: 1 / 2; }
+    .code-editor-view.app-shell .ai-chat-form > :not(textarea, .ai-chat-submit-row) { grid-column: 1 / -1; }
+}
+
+/* 横屏软键盘打开时给输入区留出空间。 */
+@media (orientation: landscape) and (max-height: 270px) {
+    .code-editor-view.app-shell .ai-panel-view { overflow-y: auto; }
+    .code-editor-view.app-shell .ai-panel-view:has(.ai-chat-form:focus-within) .ai-session-toolbar { display: none; }
+    .code-editor-view.app-shell .ai-chat { min-height: 92px; }
+}
