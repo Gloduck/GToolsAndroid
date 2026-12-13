@@ -71,6 +71,7 @@ final class EditorSettings {
         drawer.section("开发工具");
         drawer.action("本地执行器", activity.local.summary(), activity::showExecutor);
         drawer.action("调试工具", "网络请求 · 控制台", () -> activity.requests.show(activity));
+        drawer.action("运行时检测", "查看当前设备和编辑器支持的功能", activity::showRuntimeChecks);
         drawer.action("后台运行", activity.tasks.summary(), activity.tasks::show);
         drawer.section("显示");
         drawer.action("屏幕方向", MODES[direction], this::chooseOrientation);

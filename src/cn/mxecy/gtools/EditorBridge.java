@@ -30,7 +30,7 @@ import java.util.function.Consumer;
 
 final class EditorBridge implements Closeable {
     private static final String[] MODULES = {
-            "device.js", "files.js", "capture.js", "requests.js", "console.js", "pair.js", "tasks.js"
+            "device.js", "files.js", "capture.js", "requests.js", "console.js", "pair.js", "tasks.js", "runtime.js"
     };
     private final MainActivity activity;
     private final EditorAddress address;
@@ -40,6 +40,9 @@ final class EditorBridge implements Closeable {
     private final PreviewCapture capture;
     private final String guard = UUID.randomUUID().toString();
     private volatile EditorFiles files;
+    private int runtimeCheck;
+    private Consumer<JSONObject> onRuntime;
+    private final Runnable runtimeTimeout = () -> finishRuntime(null);
     private Consumer<Boolean> onCleared;
     private final Runnable clearTimeout = () -> finishClear(false);
 
@@ -149,6 +152,9 @@ final class EditorBridge implements Closeable {
             case "copy":
                 copyText(args.optString("text"), reply);
                 return;
+            case "runtime.result":
+                if (args.optInt("check") == runtimeCheck) finishRuntime(args.optJSONObject("result"));
+                break;
             case "reload.done":
                 // 先回复当前文档，再让重载回调销毁旧 WebView。
                 reply.success(true);
@@ -180,6 +186,23 @@ final class EditorBridge implements Closeable {
         }
     }
 
+    void checkRuntime(Consumer<JSONObject> callback) {
+        main.removeCallbacks(runtimeTimeout);
+        onRuntime = callback;
+        main.postDelayed(runtimeTimeout, 5000);
+        // 重新检测后，旧页面或上一次检测的异步结果不再更新面板。
+        view.evaluateJavascript("window.dispatchEvent(new CustomEvent('gtools-check-runtime', {detail:"
+                + (++runtimeCheck) + "}))", null);
+    }
+
+    private void finishRuntime(JSONObject result) {
+        Consumer<JSONObject> callback = onRuntime;
+        if (callback == null) return;
+        onRuntime = null;
+        main.removeCallbacks(runtimeTimeout);
+        callback.accept(result);
+    }
+
     void clearOfflineCache(Consumer<Boolean> callback) {
         if (onCleared != null) return;
         onCleared = callback;
@@ -205,6 +228,7 @@ final class EditorBridge implements Closeable {
     }
 
     private void clear() {
+        finishRuntime(null);
         EditorFiles old = files;
         files = null;
         if (old != null) io.execute(old::close);

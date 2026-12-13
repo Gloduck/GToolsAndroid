@@ -34,8 +34,6 @@ import android.widget.FrameLayout;
 import android.widget.Toast;
 import android.window.OnBackInvokedDispatcher;
 
-import androidx.webkit.WebViewFeature;
-
 import java.io.IOException;
 import java.util.Collections;
 import java.util.Objects;
@@ -43,6 +41,7 @@ import java.util.Objects;
 public final class MainActivity extends Activity {
     private EditorAddress address;
     private EditorSettings settings;
+    private RuntimeChecks runtime;
     private static final int ATTACHMENTS = 400;
     private FrameLayout layout;
     private WebView editor;
@@ -82,10 +81,9 @@ public final class MainActivity extends Activity {
             });
         }
         setEdgeColors(0xff181818, 0xff1e1e1e);
-        if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)
-                || !WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
-            new AlertDialog.Builder(this).setMessage("请更新 Android 系统 WebView 后重新打开编辑器。")
-                    .setPositiveButton("关闭", (dialog, which) -> finish()).setCancelable(false).show();
+        runtime = new RuntimeChecks(this);
+        if (!runtime.canStart()) {
+            runtime.show(null);
             return;
         }
 
@@ -115,6 +113,10 @@ public final class MainActivity extends Activity {
 
     void openEditor(EditorAddress selected) {
         openEditor(selected, false);
+    }
+
+    void showRuntimeChecks() {
+        runtime.show(bridge);
     }
 
     void showExecutor() {
@@ -198,7 +200,7 @@ public final class MainActivity extends Activity {
         return view;
     }
 
-    private void openLink(Uri uri) {
+    void openLink(Uri uri) {
         if (!"https".equals(uri.getScheme()) && !"http".equals(uri.getScheme())) return;
         try {
             startActivity(new Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE));

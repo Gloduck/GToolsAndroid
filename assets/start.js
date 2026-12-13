@@ -32,6 +32,15 @@ installCapture(call);
 installConsole(call);
 installRequests(call);
 installPairing(call);
+window.addEventListener('gtools-check-runtime', async event => {
+    let result;
+    try {
+        result = await inspectRuntime();
+    } catch {
+        result = null;
+    }
+    await call('runtime.result', {check: event.detail, result});
+});
 // 清理当前站点的离线资源，不碰 IndexedDB、OPFS、Cookie 和网页设置。
 window.addEventListener('gtools-clear-resources', async () => {
     let cleared = false;
