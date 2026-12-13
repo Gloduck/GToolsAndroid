@@ -44,17 +44,23 @@ public final class MainActivity extends Activity {
     private RuntimeChecks runtime;
     private static final int ATTACHMENTS = 400;
     private FrameLayout layout;
-    private WebView editor;
+    private TaskWebView editor;
     private WebView popup;
     private EditorBridge bridge;
     private ValueCallback<Uri[]> attachments;
     private boolean loadingFailed;
+    private boolean started;
     private boolean resumed;
     final RequestLog requests = new RequestLog();
     TaskSupport tasks;
     LocalExecutor local;
 
+    boolean started() { return started; }
     boolean resumed() { return resumed; }
+
+    void setTaskProtection(boolean active) {
+        if (editor != null) editor.setTaskProtection(active);
+    }
 
     int dp(int value) {
         return Math.round(value * getResources().getDisplayMetrics().density);
@@ -185,9 +191,30 @@ public final class MainActivity extends Activity {
                 .setNegativeButton("关闭", (dialog, which) -> finish()).setCancelable(false).show();
     }
 
-    private WebView createBrowser() {
+    private static final class TaskWebView extends WebView {
+        private boolean protectedTask;
+
+        TaskWebView(Activity activity) {
+            super(new ContextThemeWrapper(activity, android.R.style.Theme_Material_Light_NoActionBar));
+        }
+
+        // 前台服务保住进程后，WebView 仍会按隐藏窗口节流网页定时器。
+        // 仅保护主页面运行中的任务，不改变实际窗口可见性、焦点和原生权限判断。
+        @Override protected void onWindowVisibilityChanged(int visibility) {
+            super.onWindowVisibilityChanged(protectedTask ? View.VISIBLE : visibility);
+        }
+
+        void setTaskProtection(boolean active) {
+            if (protectedTask == active) return;
+            protectedTask = active;
+            // 任务可能在后台开始或结束，立即同步当前状态，不等下一次窗口切换。
+            if (getWindowVisibility() != View.VISIBLE) onWindowVisibilityChanged(getWindowVisibility());
+        }
+    }
+
+    private TaskWebView createBrowser() {
         // 两个 WebView 都按内嵌预览的浅色方案渲染。编辑器自身仍使用用户选择的主题。
-        WebView view = new WebView(new ContextThemeWrapper(this, android.R.style.Theme_Material_Light_NoActionBar));
+        TaskWebView view = new TaskWebView(this);
         view.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false);
         WebSettings settings = view.getSettings();
         settings.setJavaScriptEnabled(true);
@@ -335,6 +362,16 @@ public final class MainActivity extends Activity {
 
     private void updateShortcuts() {
         ShortcutService.setForeground(this, resumed && hasWindowFocus() && editor != null && popup == null);
+    }
+
+    @Override protected void onStart() {
+        super.onStart();
+        started = true;
+    }
+
+    @Override protected void onStop() {
+        started = false;
+        super.onStop();
     }
 
     @Override protected void onResume() {
