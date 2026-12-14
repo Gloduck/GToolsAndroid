@@ -1,7 +1,5 @@
 package cn.mxecy.gtools;
 
-import android.content.ClipData;
-import android.content.ClipboardManager;
 import android.content.Intent;
 import android.os.Handler;
 import android.os.Looper;
@@ -179,13 +177,9 @@ final class EditorBridge implements Closeable {
     private void copyText(String text, Reply reply) {
         if (!activity.editorVisible()) {
             reply.error("NotAllowedError", "当前操作不可用");
-            return;
-        }
-        try {
-            ClipboardManager clipboard = activity.getSystemService(ClipboardManager.class);
-            clipboard.setPrimaryClip(ClipData.newPlainText("GTools", text));
+        } else if (activity.copyText(text)) {
             reply.success(true);
-        } catch (RuntimeException error) {
+        } else {
             reply.error("NotAllowedError", "无法写入剪贴板");
         }
     }

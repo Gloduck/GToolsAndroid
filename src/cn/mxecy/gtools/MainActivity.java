@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
 import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.ContentResolver;
 import android.content.SharedPreferences;
 import android.content.Intent;
@@ -57,6 +58,15 @@ public final class MainActivity extends Activity {
 
     boolean started() { return started; }
     boolean resumed() { return resumed; }
+
+    boolean copyText(String text) {
+        try {
+            getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("GTools", text));
+            return true;
+        } catch (RuntimeException error) {
+            return false;
+        }
+    }
 
     void setTaskProtection(boolean active) {
         if (editor != null) editor.setTaskProtection(active);

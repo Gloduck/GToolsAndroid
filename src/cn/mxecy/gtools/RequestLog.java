@@ -3,7 +3,9 @@ package cn.mxecy.gtools;
 import android.app.AlertDialog;
 import android.graphics.Color;
 import android.graphics.Typeface;
+import android.os.Build;
 import android.os.SystemClock;
+import android.text.Layout;
 import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
@@ -17,8 +19,8 @@ import android.widget.LinearLayout;
 import android.widget.ListView;
 import android.widget.RadioButton;
 import android.widget.RadioGroup;
-import android.widget.ScrollView;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import org.json.JSONObject;
 
@@ -101,8 +103,16 @@ final class RequestLog {
             return status >= 400 || "error".equals(phase) || "timeout".equals(phase) || "abort".equals(phase);
         }
 
+        private String statusLine() {
+            return status + (statusText.isEmpty() ? "" : " " + statusText);
+        }
+
+        private boolean redirected() {
+            return !TextUtils.isEmpty(responseUrl) && !Objects.equals(url, responseUrl);
+        }
+
         @Override String heading() {
-            String code = status > 0 ? "   " + status + (statusText.isEmpty() ? "" : " " + statusText) : "";
+            String code = status > 0 ? "   " + statusLine() : "";
             String state = pending() ? "pending" : "done".equals(phase) ? "" : phase;
             return method + code + (state.isEmpty() ? "" : "   " + state);
         }
@@ -111,12 +121,29 @@ final class RequestLog {
 
         @Override String fullText() {
             StringBuilder text = new StringBuilder(super.fullText());
-            if (!TextUtils.isEmpty(responseUrl) && !url.equals(responseUrl)) {
+            if (redirected()) {
                 text.append("\n\n响应地址\n").append(responseUrl);
             }
             if (!TextUtils.isEmpty(error)) text.append("\n\n").append(error);
             if (!TextUtils.isEmpty(requestHeaders)) text.append("\n\n请求头\n").append(requestHeaders);
             if (!TextUtils.isEmpty(responseHeaders)) text.append("\n\n响应头\n").append(responseHeaders);
+            return text.toString();
+        }
+
+        String messageText(boolean response) {
+            StringBuilder text = new StringBuilder();
+            if (response) {
+                text.append(status > 0 ? statusLine() : phase);
+                if (redirected()) text.append('\n').append(responseUrl);
+            } else {
+                text.append(method).append(' ').append(url);
+            }
+            String fields = response ? responseHeaders : requestHeaders;
+            if (!TextUtils.isEmpty(fields)) text.append('\n').append(fields);
+            if (response && !TextUtils.isEmpty(error)) text.append("\n\n").append(error);
+            // 剪贴板只包含实际保留的内容，正文释放提示仅在详情中显示。
+            CharSequence body = response ? responseBody : requestBody;
+            if (body.length() > 0) text.append("\n\n").append(body);
             return text.toString();
         }
 
@@ -314,64 +341,101 @@ final class RequestLog {
         addTab(tabs, "响应体");
         overview.setChecked(true);
         Entry entry = item instanceof Entry ? (Entry) item : null;
-        if (entry != null && !"resource".equals(entry.kind)) panel.addView(tabs);
+        boolean network = entry != null && !Objects.equals("resource", entry.kind);
+        if (network) panel.addView(tabs);
 
-        TextView text = new TextView(activity);
-        text.setPadding(padding, padding, padding, padding);
-        text.setTextIsSelectable(true);
-        text.setTypeface(Typeface.MONOSPACE);
-        text.setTextSize(14);
-        ScrollView scroll = new ScrollView(activity);
-        scroll.addView(text);
+        ListView list = new ListView(activity);
+        list.setDivider(null);
+        list.setPadding(padding, padding, padding, padding);
+        list.setFastScrollEnabled(true);
+        DetailRows rows = new DetailRows();
+        list.setAdapter(rows);
         // 请求和响应长短差异很大，切换时保持标签栏位置不变。
         int height = Math.round(activity.getResources().getDisplayMetrics().heightPixels * 0.52f);
-        panel.addView(scroll, new LinearLayout.LayoutParams(-1, height, 1));
-        AlertDialog dialog = new AlertDialog.Builder(activity).setTitle(entry == null ? "控制台详情" : "请求详情")
-                .setView(panel).setNeutralButton("上一页", null).setNegativeButton("下一页", null)
-                .setPositiveButton("关闭", null).show();
-        View previous = dialog.getButton(AlertDialog.BUTTON_NEUTRAL);
-        View next = dialog.getButton(AlertDialog.BUTTON_NEGATIVE);
-
-        // 大段 JSON 分页排版，避免打开详情时主线程一次测量整个响应。
-        class Detail implements Runnable {
-            private static final int PAGE = 16384;
-            private int page;
-            private CharSequence content() {
-                if (entry == null || overview.isChecked()) return item.fullText();
-                if (entry.released) return "正文已从内存中释放";
-                return request.isChecked() ? entry.requestBody : entry.responseBody;
-            }
-            private int boundary(CharSequence value, int offset) {
-                if (offset >= value.length()) return value.length();
-                if (offset > 0 && Character.isSurrogatePair(value.charAt(offset - 1), value.charAt(offset))) return offset - 1;
-                return offset;
-            }
-            void showPage(int index) {
-                page = index;
-                render();
-                scroll.scrollTo(0, 0);
-            }
-            void render() {
-                CharSequence value = content();
-                if (page * PAGE >= value.length()) page = 0;
-                int start = boundary(value, page * PAGE);
-                int end = boundary(value, (page + 1) * PAGE);
-                CharSequence part = value.subSequence(start, end);
-                if (!TextUtils.equals(part, text.getText())) text.setText(part);
-                previous.setVisibility(page > 0 ? View.VISIBLE : View.GONE);
-                next.setVisibility(end < value.length() ? View.VISIBLE : View.GONE);
-            }
-            @Override public void run() {
-                render();
-                if (entry != null && dialog.isShowing()) panel.postDelayed(this, 1000);
-            }
+        panel.addView(list, new LinearLayout.LayoutParams(-1, height, 1));
+        AlertDialog.Builder builder = new AlertDialog.Builder(activity)
+                .setTitle(entry == null ? "控制台详情" : "请求详情")
+                .setView(panel).setPositiveButton("关闭", null);
+        if (network) builder.setNeutralButton("复制请求", null).setNegativeButton("复制响应", null);
+        AlertDialog dialog = builder.show();
+        if (!network) {
+            rows.update(item.fullText());
+            return;
         }
-        Detail detail = new Detail();
-        previous.setOnClickListener(view -> detail.showPage(detail.page - 1));
-        next.setOnClickListener(view -> detail.showPage(detail.page + 1));
-        tabs.setOnCheckedChangeListener((group, id) -> detail.showPage(0));
-        dialog.setOnDismissListener(ignored -> panel.removeCallbacks(detail));
-        detail.run();
+
+        // 复制整条请求或响应，不受当前标签和滚动位置影响。
+        dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(view -> copyMessage(activity, entry, false));
+        View copyResponse = dialog.getButton(AlertDialog.BUTTON_NEGATIVE);
+        copyResponse.setOnClickListener(view -> copyMessage(activity, entry, true));
+        Runnable refresh = new Runnable() {
+            @Override public void run() {
+                if (!dialog.isShowing()) return;
+                if (overview.isChecked()) rows.update(entry.fullText());
+                else if (entry.released) rows.update("正文已从内存中释放");
+                else rows.update(request.isChecked() ? entry.requestBody : entry.responseBody);
+                copyResponse.setEnabled(!Objects.equals("start", entry.phase));
+                // 完成后概览不再变化，但 JSON 或 Blob 正文仍可能稍后到达。
+                if (entry.pending() || !overview.isChecked()) list.postDelayed(this, 1000);
+            }
+        };
+        tabs.setOnCheckedChangeListener((group, id) -> {
+            list.removeCallbacks(refresh);
+            refresh.run();
+            list.setSelection(0);
+        });
+        dialog.setOnDismissListener(ignored -> list.removeCallbacks(refresh));
+        refresh.run();
+    }
+
+    private static void copyMessage(MainActivity activity, Entry entry, boolean response) {
+        if (!activity.copyText(entry.messageText(response))) {
+            Toast.makeText(activity, "无法写入剪贴板", Toast.LENGTH_SHORT).show();
+        } else if (Build.VERSION.SDK_INT < 33) {
+            Toast.makeText(activity, response ? "已复制响应" : "已复制请求", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    // 长正文只排版当前可见的文本块，在标签内连续滚动。
+    private static final class DetailRows extends BaseAdapter {
+        private static final int BLOCK_SIZE = 2048;
+        private CharSequence content = "";
+        private int length;
+
+        void update(CharSequence value) {
+            // 流式正文会在原 StringBuilder 上追加，列表项数只在通知刷新时更新。
+            if (length == value.length() && Objects.equals(content, value)) return;
+            content = value;
+            length = value.length();
+            notifyDataSetChanged();
+        }
+
+        private int boundary(int offset) {
+            if (offset >= length) return length;
+            if (offset > 0 && Character.isSurrogatePair(content.charAt(offset - 1), content.charAt(offset))) return offset - 1;
+            return offset;
+        }
+
+        @Override public int getCount() { return (length + BLOCK_SIZE - 1) / BLOCK_SIZE; }
+        @Override public long getItemId(int position) { return position; }
+
+        @Override public CharSequence getItem(int position) {
+            return content.subSequence(boundary(position * BLOCK_SIZE), boundary((position + 1) * BLOCK_SIZE));
+        }
+
+        @Override public View getView(int position, View recycled, ViewGroup parent) {
+            TextView text = (TextView) recycled;
+            if (text == null) {
+                text = new TextView(parent.getContext());
+                text.setTextIsSelectable(true);
+                text.setTypeface(Typeface.MONOSPACE);
+                text.setTextSize(14);
+                text.setBreakStrategy(Layout.BREAK_STRATEGY_SIMPLE);
+                text.setIncludeFontPadding(false);
+            }
+            CharSequence part = getItem(position);
+            if (!TextUtils.equals(text.getText(), part)) text.setText(part);
+            return text;
+        }
     }
 
     void show(MainActivity activity) {
