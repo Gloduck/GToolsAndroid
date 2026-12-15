@@ -8,6 +8,7 @@ import android.content.ClipboardManager;
 import android.content.ContentResolver;
 import android.content.SharedPreferences;
 import android.content.Intent;
+import android.content.res.Configuration;
 import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.Insets;
@@ -166,6 +167,7 @@ public final class MainActivity extends Activity {
         address = selected;
         loadingFailed = false;
         editor = createBrowser();
+        editor.getSettings().setUseWideViewPort(true);
         try {
             bridge = new EditorBridge(this, editor, selected);
         } catch (IOException error) {
@@ -185,6 +187,15 @@ public final class MainActivity extends Activity {
         } else {
             editor.loadUrl(selected.url);
         }
+    }
+
+    void setPageZoom(int percent) {
+        editor.evaluateJavascript("window.dispatchEvent(new CustomEvent('gtools-zoom', {detail:" + percent + "}))", null);
+    }
+
+    @Override public void onConfigurationChanged(Configuration config) {
+        super.onConfigurationChanged(config);
+        if (editor != null) settings.restoreZoom(address);
     }
 
     void retryIfFailed() {
@@ -286,6 +297,10 @@ public final class MainActivity extends Activity {
 
         @Override public void onReceivedHttpError(WebView view, WebResourceRequest request, WebResourceResponse response) {
             if (view == editor && request.isForMainFrame() && response.getStatusCode() >= 400) showFailure();
+        }
+
+        @Override public void onPageCommitVisible(WebView view, String url) {
+            if (view == editor && selected.matches(url)) settings.restoreZoom(selected);
         }
 
         @Override public void onPageFinished(WebView view, String url) {

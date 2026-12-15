@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {test} from 'node:test';
-import {runInThisContext} from 'node:vm';
+import {runInNewContext, runInThisContext} from 'node:vm';
 
 globalThis.window = new EventTarget();
 globalThis.document = new EventTarget();
@@ -50,4 +50,54 @@ test('没有浏览器剪贴板时将原文交给原生端', async () => {
     const text = '文本\n💡';
     await navigator.clipboard.writeText(text);
     assert.deepEqual(calls, [['copy', {text}]]);
+});
+
+function zoomPage() {
+    const window = new EventTarget();
+    const document = new EventTarget();
+    document.readyState = 'loading';
+    const tags = [];
+    document.createElement = tag => ({tag});
+    document.head = {append: tag => tags.push(tag)};
+    document.querySelector = selector => selector === 'meta[name="viewport"]'
+        ? tags.find(tag => tag.tag === 'meta' && tag.name === 'viewport') : null;
+    runInNewContext(source + '\ninstallDevice()', {window, document, navigator: {}, EventTarget});
+    return {
+        tags,
+        zoom: detail => window.dispatchEvent(Object.assign(new Event('gtools-zoom'), {detail})),
+        ready() {
+            document.readyState = 'interactive';
+            document.dispatchEvent(new Event('DOMContentLoaded'));
+        },
+    };
+}
+
+test('在页面解析完成前只记住最后一次缩放，重置后还原站点视口', () => {
+    const {tags, zoom, ready} = zoomPage();
+    zoom(65);
+    zoom(80);
+    assert.equal(tags.length, 0);
+    const original = 'width=device-width, initial-scale=1, viewport-fit=cover';
+    const viewport = {tag: 'meta', name: 'viewport', content: original};
+    tags.push(viewport);
+    ready();
+    assert.equal(viewport.content, 'width=1, initial-scale=0.8');
+    zoom(125);
+    assert.equal(viewport.content, 'width=1, initial-scale=1.25');
+    zoom(100);
+    assert.equal(viewport.content, original);
+    assert.equal(tags.length, 1);
+});
+
+test('无视口声明的页面默认适配手机宽度，多次调节复用同一声明', () => {
+    const {tags, zoom, ready} = zoomPage();
+    ready();
+    assert.equal(tags[0].content, 'width=device-width, initial-scale=1');
+    zoom(50);
+    assert.equal(tags[0].content, 'width=1, initial-scale=0.5');
+    zoom(200);
+    assert.equal(tags[0].content, 'width=1, initial-scale=2');
+    zoom(100);
+    assert.equal(tags[0].content, 'width=device-width, initial-scale=1');
+    assert.equal(tags.length, 1);
 });

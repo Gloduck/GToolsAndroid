@@ -18,11 +18,13 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
+import android.view.WindowManager;
 import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
+import android.widget.SeekBar;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -32,6 +34,7 @@ import java.util.Objects;
 final class EditorSettings {
     private static final String ADDRESS = "address";
     private static final String DIRECTION = "orientation";
+    private static final int ZOOM_STEP = 5;
     private static final String[] MODES = {"跟随系统", "竖屏", "横屏"};
     private static final int[] ORIENTATIONS = {
             ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED,
@@ -41,6 +44,8 @@ final class EditorSettings {
     private final MainActivity activity;
     private final SharedPreferences preferences;
     private int direction;
+    private TextView zoomDetail;
+    private SeekBar zoomBar;
 
     EditorSettings(MainActivity activity, SharedPreferences preferences) {
         this.activity = activity;
@@ -75,6 +80,8 @@ final class EditorSettings {
         drawer.action("后台运行", activity.tasks.summary(), activity.tasks::show);
         drawer.section("显示");
         drawer.action("屏幕方向", MODES[direction], this::chooseOrientation);
+        zoomDetail = drawer.action("页面缩放", zoom(current) + "%", () -> chooseZoom(current));
+        drawer.setOnDismissListener(ignored -> zoomDetail = null);
         drawer.section("键盘");
         drawer.action("外接键盘快捷键", ShortcutService.isConnected() ? "已启用" : "未启用", this::showKeyboardHelp);
         drawer.section("应用");
@@ -132,7 +139,7 @@ final class EditorSettings {
             items.addView(text);
         }
 
-        void action(String title, String detail, Runnable action) {
+        TextView action(String title, String detail, Runnable action) {
             LinearLayout row = new LinearLayout(activity);
             row.setOrientation(LinearLayout.VERTICAL);
             row.setPadding(activity.dp(20), activity.dp(10), activity.dp(20), activity.dp(10));
@@ -151,6 +158,7 @@ final class EditorSettings {
                 action.run();
             });
             items.addView(row);
+            return subtitle;
         }
 
         @Override public boolean dispatchTouchEvent(MotionEvent event) {
@@ -185,6 +193,91 @@ final class EditorSettings {
                 .setMessage("当前任务将中断，未保存的修改可能丢失。将清除应用的网页资源缓存和当前站点的离线缓存。保留 Cookie、设置、会话记录和浏览器文件夹。")
                 .setNegativeButton("取消", null)
                 .setPositiveButton("重新加载", (dialog, which) -> activity.forceReload()).show();
+    }
+
+    private String zoomKey(EditorAddress current) {
+        return "zoom:" + activity.getResources().getConfiguration().orientation + ":" + current.origin;
+    }
+
+    private int zoom(EditorAddress current) {
+        return preferences.getInt(zoomKey(current), 100);
+    }
+
+    private void saveZoom(EditorAddress current, int percent) {
+        String key = zoomKey(current);
+        if (preferences.getInt(key, 100) == percent) return;
+        SharedPreferences.Editor edit = preferences.edit();
+        if (percent == 100) edit.remove(key);
+        else edit.putInt(key, percent);
+        edit.apply();
+    }
+
+    void restoreZoom(EditorAddress current) {
+        int percent = zoom(current);
+        if (zoomDetail != null) zoomDetail.setText(percent + "%");
+        if (zoomBar != null && zoomBar.getProgress() * ZOOM_STEP != percent) {
+            // 更新滑块时会同步触发 onProgressChanged。
+            zoomBar.setProgress(percent / ZOOM_STEP);
+        } else {
+            activity.setPageZoom(percent);
+        }
+    }
+
+    private void chooseZoom(EditorAddress current) {
+        LinearLayout row = new LinearLayout(activity);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(activity.dp(12), 0, activity.dp(12), 0);
+        int initial = zoom(current);
+        SeekBar bar = new SeekBar(activity);
+        zoomBar = bar;
+        bar.setMin(50 / ZOOM_STEP);
+        bar.setMax(200 / ZOOM_STEP);
+        bar.setProgress(initial / ZOOM_STEP);
+        row.addView(zoomButton("−", "缩小", () -> bar.incrementProgressBy(-1)));
+        row.addView(bar, new LinearLayout.LayoutParams(0, activity.dp(48), 1));
+        row.addView(zoomButton("+", "放大", () -> bar.incrementProgressBy(1)));
+
+        AlertDialog dialog = new AlertDialog.Builder(activity)
+                .setTitle("页面缩放 · " + initial + "%")
+                .setView(row)
+                .setNeutralButton("重置", null)
+                .setPositiveButton("完成", null)
+                .setOnDismissListener(ignored -> zoomBar = null)
+                .create();
+        bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            // 拖动时实时预览，松手后只保存最终比例。按钮和无障碍调节无需等待触摸结束。
+            private boolean dragging;
+
+            @Override public void onProgressChanged(SeekBar slider, int progress, boolean fromUser) {
+                int percent = progress * ZOOM_STEP;
+                dialog.setTitle("页面缩放 · " + percent + "%");
+                activity.setPageZoom(percent);
+                if (!dragging) saveZoom(current, percent);
+            }
+
+            @Override public void onStartTrackingTouch(SeekBar slider) {
+                dragging = true;
+            }
+
+            @Override public void onStopTrackingTouch(SeekBar slider) {
+                dragging = false;
+                saveZoom(current, slider.getProgress() * ZOOM_STEP);
+            }
+        });
+        dialog.getWindow().setGravity(Gravity.BOTTOM);
+        dialog.getWindow().clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+        dialog.show();
+        dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(view -> bar.setProgress(100 / ZOOM_STEP));
+    }
+
+    private Button zoomButton(String text, String description, Runnable action) {
+        Button button = new Button(activity, null, android.R.attr.borderlessButtonStyle);
+        button.setText(text);
+        button.setTextSize(22);
+        button.setContentDescription(description);
+        button.setLayoutParams(new LinearLayout.LayoutParams(activity.dp(48), activity.dp(48)));
+        button.setOnClickListener(view -> action.run());
+        return button;
     }
 
     private void chooseOrientation() {
