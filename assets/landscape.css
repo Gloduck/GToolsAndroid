@@ -1,6 +1,19 @@
 /* 仅收起编辑器空白页标题下的存储说明。 */
 .code-editor-view.app-shell .empty-state > h2 + p { display: none; }
 
+/* 标题和状态栏按面板宽度收缩，避免把预览画面撑出窗口。 */
+.code-editor-view.app-shell .preview-pane { grid-template-columns: minmax(0, 1fr); }
+.code-editor-view.app-shell .status-bar { min-width: 0; }
+
+@media not all and (max-width: 760px) {
+    /* 分栏时限制侧栏可占用的宽度，为源码区保留 160px、预览工具栏保留 200px。 */
+    .code-editor-view.app-shell:not(.side-panel-hidden) {
+        grid-template-columns: 48px minmax(0, var(--side-panel-width, 300px)) 1fr;
+    }
+    .code-editor-view.app-shell .editor-shell { min-width: auto; }
+    .code-editor-view.app-shell .editor-stage.preview-open { min-width: 360px; }
+}
+
 @media (orientation: landscape) and (max-height: 540px) {
     /* 让导航栏按实际按钮数伸缩，空间不够时可以滚动。 */
     .code-editor-view.app-shell { grid-template-rows: minmax(0, 1fr); }

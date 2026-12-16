@@ -11,9 +11,14 @@ const source = readFileSync(new URL('../assets/capture.js', import.meta.url), 'u
 // 用真实预览模块驱动兼容层，模拟 WebView 和原生端。不替代设备上 PixelCopy 的像素检查。
 function setup(onFrame, onHold) {
     const calls = [];
+    const pane = {
+        setAttribute(name) { this.attribute = name; },
+        removeAttribute() { delete this.attribute; },
+    };
     const frame = {
         isConnected: true,
         matches: selector => selector === 'iframe[sandbox]',
+        closest: selector => selector === '.preview-pane' ? pane : null,
         setAttribute(name) { this.attribute = name; },
         removeAttribute() { delete this.attribute; },
         getBoundingClientRect: () => ({
@@ -65,7 +70,7 @@ function setup(onFrame, onHold) {
     });
     Object.defineProperty(globalThis, 'navigator', {value: navigator, configurable: true});
     Object.assign(globalThis, {document, CropTarget: window.CropTarget});
-    return {frame, calls, viewport: window.visualViewport, capture: createPreviewCapture(() => frame, () => {})};
+    return {frame, pane, calls, viewport: window.visualViewport, capture: createPreviewCapture(() => frame, () => {})};
 }
 
 const operations = calls => calls.map(([op]) => op);
@@ -85,6 +90,21 @@ test('只在截图时保留原画面，提交预览边界和色标，始终不�
     }
     capture.stop();
     assert.deepEqual(operations(calls), ['preview.start', ...oneFrame, ...oneFrame, 'preview.stop']);
+});
+
+test('分栏截图只在取帧期间排除预览拖动条，结束后恢复拖动', async () => {
+    const {frame, pane, capture, calls} = setup();
+    // 拖动条覆盖预览左侧 3px，只有取帧样式生效时左边缘才命中 iframe。
+    const resizer = {};
+    const {left, top} = frame.getBoundingClientRect();
+    document.elementFromPoint = x => x < left + 3 && pane.attribute !== 'data-gtools-capturing' ? resizer : frame;
+    await capture.start();
+    assert.match(document.css, /\.preview-pane\[data-gtools-capturing\] > \.preview-pane-resizer\s*\{\s*pointer-events: none/);
+    assert.equal(document.elementFromPoint(left + 1, top + 1), resizer);
+    await capture.screenshot({timeoutMs: 300}, () => true);
+    assert.equal(document.elementFromPoint(left + 1, top + 1), resizer);
+    assert.deepEqual(operations(calls), ['preview.start', ...oneFrame]);
+    capture.stop();
 });
 
 test('原生静帧还没显示时取消请求，不显示预览也不读取预览像素', async () => {
@@ -183,11 +203,12 @@ test('共享的实际预览被移除时停止，不转移到另一个 iframe', a
 
 test('取消取帧后复用共享，迟到的旧帧不能提前释放新帧', async () => {
     const pending = [];
-    const {capture, calls, frame} = setup(() => new Promise(resolve => pending.push(resolve)));
+    const {capture, calls, frame, pane} = setup(() => new Promise(resolve => pending.push(resolve)));
     await capture.start();
     // 让网页主动取消第一次等待，但原生端仍在取帧。
     await assert.rejects(capture.screenshot({}, () => false), /Preview or capture changed/);
     assert.equal(frame.attribute, undefined);
+    assert.equal(pane.attribute, undefined);
     assert.deepEqual(operations(calls), ['preview.start', ...oneFrame]);
 
     const next = capture.screenshot({}, () => true);
@@ -196,6 +217,7 @@ test('取消取帧后复用共享，迟到的旧帧不能提前释放新帧', as
     pending[0]();
     await settle();
     assert.equal(frame.attribute, 'data-gtools-preview');
+    assert.equal(pane.attribute, 'data-gtools-capturing');
     assert.equal(calls.at(-1)[0], 'preview.frame');
     pending[1]();
     assert.equal((await next).width, 640);

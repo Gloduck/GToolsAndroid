@@ -70,10 +70,13 @@ function installCapture(call) {
             'px;width:8px;height:4px;z-index:2147483647;' +
             'visibility:visible!important;forced-color-adjust:none;background:#' + color.toString(16).padStart(6, '0');
         document.body.append(marker);
+        const pane = frame.closest('.preview-pane');
+        pane?.setAttribute('data-gtools-capturing', '');
         frame.setAttribute('data-gtools-preview', '');
         request.restore = () => {
             marker.remove();
             frame.removeAttribute('data-gtools-preview');
+            pane?.removeAttribute('data-gtools-capturing');
             request.restore = null;
             return call('preview.release', {token});
         };
@@ -173,6 +176,8 @@ function installCapture(call) {
         // 切到 AI 面板时让它隐形，只有取帧时才临时显示已授权的 iframe。
         style.textContent = `
         iframe[data-gtools-preview] { visibility: visible !important; }
+        /* 透明拖动条伸入预览左侧，取帧时让边缘的遮挡检测命中实际内容。 */
+        .preview-pane[data-gtools-capturing] > .preview-pane-resizer { pointer-events: none; }
         @media(max-width: 760px) {
             .code-editor-view:not(.side-panel-hidden) .editor-shell {
                 display: grid !important; visibility: hidden;
