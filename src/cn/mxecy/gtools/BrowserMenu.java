@@ -55,7 +55,7 @@ final class BrowserMenu {
         Sheet sheet = ui.new Sheet();
         WebView view = tab().view;
         LinearLayout tools = ui.row();
-        ui.tool(tools, sheet, "上一页", R.drawable.browser_back, view.canGoBack(), view::goBack);
+        ui.tool(tools, sheet, "上一页", R.drawable.browser_back, browser.canGoBack(), browser::goBack);
         ui.tool(tools, sheet, "下一页", R.drawable.browser_next, view.canGoForward(), view::goForward);
         ui.tool(tools, sheet, tab().loading ? "停止加载" : "刷新",
                 tab().loading ? R.drawable.browser_close : R.drawable.browser_refresh, true, ui::reload);

@@ -36,6 +36,8 @@ import java.util.concurrent.ExecutorService;
 
 /** 标签各自持有普通 WebView，外部网站不安装编辑器的原生桥。 */
 final class BrowserTabs {
+    private static final String BLANK = "about:blank";
+
     static final class Tab {
         final String id = UUID.randomUUID().toString();
         final WebView view;
@@ -54,8 +56,8 @@ final class BrowserTabs {
         String url() {
             // 新建后编辑器会立即列举并显示标签，首个文档提交前 getUrl() 可能仍为空。
             String url = view.getUrl();
-            if (navigating && (TextUtils.isEmpty(url) || Objects.equals("about:blank", url))) url = loadingUrl;
-            return TextUtils.isEmpty(url) || Objects.equals("about:blank", url) ? "" : url;
+            if (navigating && (TextUtils.isEmpty(url) || BLANK.equals(url))) url = loadingUrl;
+            return TextUtils.isEmpty(url) || BLANK.equals(url) ? "" : url;
         }
 
         String title() {
@@ -158,6 +160,13 @@ final class BrowserTabs {
     }
 
     Tab open(String url, boolean show) {
+        Tab tab = createTab(url, show);
+        // 让新标签页成为第一条历史记录，回到空白页后仍可前进。
+        tab.view.loadUrl(BLANK);
+        return tab;
+    }
+
+    private Tab createTab(String url, boolean show) {
         WebView view = new WebView(new ContextThemeWrapper(activity, android.R.style.Theme_Material_Light_NoActionBar));
         Tab tab = new Tab(view, url);
         WebSettings web = view.getSettings();
@@ -182,10 +191,7 @@ final class BrowserTabs {
         tabs.add(tab);
         pages.addView(view, 0);
         if (selected == null) selected = tab;
-        if (!TextUtils.isEmpty(url)) {
-            tab.navigating = true;
-            view.loadUrl(url);
-        }
+        tab.navigating = !TextUtils.isEmpty(url);
         if (show) show(tab);
         else panel.refresh();
         return tab;
@@ -254,9 +260,22 @@ final class BrowserTabs {
         if (video != null) exitVideo();
         else if (fullscreen) toggleFullscreen();
         else if (panel.finding()) panel.endFind();
-        else if (selected.view.canGoBack()) selected.view.goBack();
-        else hide();
+        else goBack();
         return true;
+    }
+
+    boolean canGoBack() {
+        return !selected.url().isEmpty();
+    }
+
+    void goBack() {
+        if (!canGoBack()) return;
+        if (selected.view.canGoBack()) selected.view.goBack();
+        else {
+            // 新窗口可能没有初始空白页，首个请求也可能尚未提交。
+            selected.navigating = false;
+            selected.view.loadUrl(BLANK);
+        }
     }
 
     void close(Tab tab) {
@@ -357,13 +376,17 @@ final class BrowserTabs {
 
     private final class Client extends WebViewClient {
         final Tab tab;
+        private String firstUrl;
 
-        Client(Tab tab) { this.tab = tab; }
+        Client(Tab tab) {
+            this.tab = tab;
+            firstUrl = tab.loadingUrl;
+        }
 
         @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
             if (!request.isForMainFrame()) return false;
             String link = request.getUrl().toString();
-            if (allowedUrl(link) || Objects.equals("about:blank", link) || link.startsWith("blob:")) return false;
+            if (allowedUrl(link) || BLANK.equals(link) || link.startsWith("blob:")) return false;
             if (URLUtil.isNetworkUrl(link)) {
                 if (view == currentView()) panel.menu.unsupported();
                 return true;
@@ -373,12 +396,14 @@ final class BrowserTabs {
         }
 
         @Override public void onPageStarted(WebView view, String url, Bitmap icon) {
+            if (firstUrl != null && BLANK.equals(url)) return;
+            firstUrl = null;
             tab.revision++;
             tab.loadingUrl = url;
             tab.error = null;
             // 直到新文档提交，脚本仍可能读到上一页的正文。
             tab.navigating = true;
-            tab.loading = true;
+            tab.loading = !BLANK.equals(url);
             if (view == currentView()) panel.endFind();
             panel.refresh();
         }
@@ -392,15 +417,22 @@ final class BrowserTabs {
         }
 
         @Override public void doUpdateVisitedHistory(WebView view, String url, boolean reload) {
+            if (firstUrl != null) return;
             tab.navigating = false;
             if (view == currentView()) panel.refresh();
         }
 
         @Override public void onPageCommitVisible(WebView view, String url) {
-            tab.navigating = false;
+            if (!BLANK.equals(url)) tab.navigating = false;
         }
 
         @Override public void onPageFinished(WebView view, String url) {
+            if (firstUrl != null && BLANK.equals(url)) {
+                if (tab.navigating) view.loadUrl(firstUrl);
+                else panel.refresh();
+                firstUrl = null;
+                return;
+            }
             tab.navigating = false;
             tab.loading = false;
             if (tab.error == null && allowedUrl(url)) library.visit(url, tab.title());
@@ -419,7 +451,8 @@ final class BrowserTabs {
 
         @Override public boolean onCreateWindow(WebView view, boolean dialog, boolean gesture, Message result) {
             if (!gesture) return false;
-            Tab child = open(null, view == currentView());
+            // window.open 的首个地址由 WebView 自行加载。
+            Tab child = createTab(null, view == currentView());
             ((WebView.WebViewTransport) result.obj).setWebView(child.view);
             result.sendToTarget();
             return true;
