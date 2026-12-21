@@ -35,7 +35,7 @@ final class BrowserCapture {
 
     void start(Tab tab, Reply reply) {
         WebView view = tab.view;
-        if (pending != null || view.getWidth() == 0 || view.getHeight() == 0) {
+        if (pending != null || !tab.hasViewport()) {
             reply.error("InvalidStateError", getString(R.string.browser_capture_not_ready));
             return;
         }
@@ -66,7 +66,7 @@ final class BrowserCapture {
     private void copy(Tab tab, int revision, Reply reply) {
         WebView view = tab.view;
         Window window = display == null ? activity.getWindow() : display.window();
-        if (window == null || !valid(tab, revision) || view.getWidth() <= 0 || view.getHeight() <= 0) {
+        if (window == null || !valid(tab, revision) || !tab.hasViewport()) {
             cancel();
             return;
         }

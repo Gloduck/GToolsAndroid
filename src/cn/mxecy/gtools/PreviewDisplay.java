@@ -7,15 +7,15 @@ import android.hardware.display.DisplayManager;
 import android.hardware.display.VirtualDisplay;
 import android.media.Image;
 import android.media.ImageReader;
+import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewParent;
 import android.view.Window;
 import android.view.WindowManager;
-import android.webkit.WebView;
 
-/** 后台预览临时借用原 WebView，保留页面和正在执行的任务。 */
+/** 临时将网页或标签容器挂到虚拟窗口，关闭时归还原位置。 */
 final class PreviewDisplay implements AutoCloseable {
-    private final WebView view;
+    private final View view;
     private final ViewGroup parent;
     private final int index;
     private final ViewGroup.LayoutParams layout;
@@ -23,14 +23,14 @@ final class PreviewDisplay implements AutoCloseable {
     private VirtualDisplay display;
     private Presentation presentation;
 
-    private PreviewDisplay(WebView view, ViewGroup parent) {
+    private PreviewDisplay(View view, ViewGroup parent) {
         this.view = view;
         this.parent = parent;
         index = parent.indexOfChild(view);
         layout = view.getLayoutParams();
     }
 
-    static PreviewDisplay open(Activity activity, WebView view, Runnable onDismiss) {
+    static PreviewDisplay open(Activity activity, View view, Runnable onDismiss) {
         ViewParent parent = view.getParent();
         if (!(parent instanceof ViewGroup) || view.getWidth() <= 0 || view.getHeight() <= 0) return null;
         PreviewDisplay preview = new PreviewDisplay(view, (ViewGroup) parent);

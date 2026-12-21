@@ -62,6 +62,10 @@ final class BrowserTabs {
             return TextUtils.isEmpty(url) || BLANK.equals(url) ? "" : url;
         }
 
+        boolean hasViewport() {
+            return view.getWidth() > 0 && view.getHeight() > 0;
+        }
+
         String title() {
             String url = url();
             if (url.isEmpty()) return getString(R.string.browser_new_tab);
@@ -79,6 +83,8 @@ final class BrowserTabs {
     private final BrowserLibrary library;
     final SharedPreferences settings;
     private BrowserAutomation automation;
+    private PreviewDisplay backgroundDisplay;
+    private boolean background;
     private Tab selected;
     private boolean visible;
     private View video;
@@ -120,8 +126,37 @@ final class BrowserTabs {
         panel.languageChanged();
     }
 
-    void layoutChanged() {
+    void setBackground(boolean enabled) {
+        background = enabled;
+        if (enabled) ensureDisplay();
+        else if (backgroundDisplay != null) releaseDisplay();
+    }
+
+    boolean layoutUnavailable() {
+        return background && backgroundDisplay == null;
+    }
+
+    private void ensureDisplay() {
+        if (!background || automation == null || backgroundDisplay != null) return;
+        // 也覆盖刚创建标签就按 Home，前台尚未完成首次布局的情况。
+        for (Tab tab : tabs) {
+            if (tab.hasViewport()) continue;
+            // Activity 停止布局后，由同一个虚拟窗口承载标签容器。截图仍单独取目标页。
+            backgroundDisplay = PreviewDisplay.open(activity, pages, this::releaseDisplay);
+            return;
+        }
+    }
+
+    private void releaseDisplay() {
+        // 先把截图借走的单页归还，再把整个容器放回主窗口。
         cancelCapture();
+        if (backgroundDisplay == null) return;
+        backgroundDisplay.close();
+        backgroundDisplay = null;
+    }
+
+    void layoutChanged() {
+        releaseDisplay();
         boolean landscape = activity.getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE;
         int height = activity.dp(landscape ? 48 : 56);
         panel.toolbar.setLayoutParams(new FrameLayout.LayoutParams(-1, height, landscape ? Gravity.TOP : Gravity.BOTTOM));
@@ -133,6 +168,7 @@ final class BrowserTabs {
         }
         pages.setLayoutParams(bounds);
         panel.layoutChanged();
+        ensureDisplay();
     }
 
     // 与应用 network_security.xml 的明文访问范围保持一致。
@@ -195,6 +231,7 @@ final class BrowserTabs {
         view.setFocusable(false);
         view.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
         tabs.add(tab);
+        ensureDisplay();
         pages.addView(view, 0);
         if (selected == null) selected = tab;
         tab.navigating = !TextUtils.isEmpty(url);
@@ -287,7 +324,8 @@ final class BrowserTabs {
     void close(Tab tab) {
         int index = tabs.indexOf(tab);
         if (index < 0) return;
-        cancelCapture();
+        if (tabs.size() == 1) releaseDisplay();
+        else cancelCapture();
         tabs.remove(index);
         if (tab == selected) {
             Tab next = tabs.isEmpty() ? null : tabs.get(Math.min(index, tabs.size() - 1));
@@ -309,7 +347,7 @@ final class BrowserTabs {
     }
 
     void closeAll() {
-        cancelCapture();
+        releaseDisplay();
         hide();
         for (Tab tab : tabs) dispose(tab);
         tabs.clear();
@@ -332,7 +370,7 @@ final class BrowserTabs {
 
     void disconnect() {
         if (automation == null) return;
-        cancelCapture();
+        releaseDisplay();
         automation = null;
         panel.refresh();
     }

@@ -42,10 +42,17 @@ final class BrowserAutomation {
     }
 
     private JSONObject state(Tab tab) throws JSONException {
+        // 编辑器会等导航完成后再查询元素位置，首帧布局也必须就绪。
+        boolean waitForLayout = !tab.hasViewport();
+        String error = tab.navigating ? null : tab.error;
+        if (waitForLayout && error == null && tabs.layoutUnavailable()) {
+            error = getString(R.string.browser_layout_window_failed);
+        }
+        boolean navigating = error == null && (tab.navigating || waitForLayout);
         return new JSONObject().put("tab_id", tab.id).put("title", tab.title()).put("url", tab.url())
                 .put("visible", tabs.currentView() == tab.view).put("revision", tab.revision)
-                .put("navigating", tab.navigating).put("error", tab.navigating ? null : tab.error)
-                .put("loading", tab.navigating || tab.loading || tab.view.getProgress() < 100);
+                .put("navigating", navigating).put("error", error)
+                .put("loading", navigating || tab.loading || tab.view.getProgress() < 100);
     }
 
     private Tab find(String id) {
@@ -138,6 +145,10 @@ final class BrowserAutomation {
                     capture.start(tab, reply);
                     return;
                 case "tap":
+                    if (!tab.hasViewport()) {
+                        reply.error("InvalidStateError", getString(R.string.browser_wait_for_page));
+                        return;
+                    }
                     tap(view, args.getDouble("x"), args.getDouble("y"));
                     break;
                 case "press":

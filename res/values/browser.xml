@@ -127,6 +127,7 @@
 
     <string name="browser_capture_timeout">Timed out waiting for a screenshot</string>
     <string name="browser_capture_not_ready">A capture is in progress or the page is not ready</string>
+    <string name="browser_layout_window_failed">Could not create the background browser window</string>
     <string name="browser_capture_window_failed">Could not create the background capture window</string>
     <string name="browser_capture_failed">Page capture failed (PixelCopy %1$d)</string>
     <string name="browser_capture_encode_failed">Could not encode the screenshot</string>

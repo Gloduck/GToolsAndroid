@@ -122,3 +122,22 @@ test('应用切换语言后，已连接的浏览器会话保留并使用新提�
     session.disconnectExtension();
     await assert.rejects(session('list'), {name: 'InvalidStateError', message});
 });
+
+test('后台新标签已提交文档但尚未布局时，截图等视口就绪后再取帧', async () => {
+    const calls = [];
+    const images = [];
+    const result = await runBrowserTool('browser_screenshot', {tab_id: 'hidden'}, null, images, async (op, args) => {
+        calls.push(op);
+        assert.equal(args.tab_id, 'hidden');
+        if (op === 'state') {
+            return {url: 'https://example.org/', revision: 1, visible: false, navigating: calls.length === 1};
+        }
+        assert.equal(args.revision, 1);
+        if (op === 'evaluate') return {width: 360, height: 652};
+        if (op === 'screenshot') return {width: 720, height: 1304, data: 'png'};
+        assert.fail(op);
+    });
+    assert.deepEqual(calls, ['state', 'state', 'evaluate', 'screenshot']);
+    assert.deepEqual(result.viewport_css, {width: 360, height: 652});
+    assert.equal(images.length, 1);
+});

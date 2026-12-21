@@ -74,7 +74,7 @@ public final class MainActivity extends Activity {
             else if (popup == null) editor.requestFocus();
         }
         updateShortcuts();
-        updatePreviewDisplay();
+        updateBackgroundDisplays();
     }
 
     boolean started() { return started; }
@@ -91,11 +91,12 @@ public final class MainActivity extends Activity {
 
     void setTaskProtection(boolean active) {
         if (editor != null) editor.setTaskProtection(active);
-        updatePreviewDisplay();
+        updateBackgroundDisplays();
     }
 
-    private void updatePreviewDisplay() {
+    private void updateBackgroundDisplays() {
         if (bridge == null) return;
+        browser.setBackground(!started && editor.protectedTask);
         // 手动保护和本机执行器可以单独运行，只有 AI 任务需要在后台继续绘制预览。
         bridge.setBackgroundPreview((!started || browser.visible()) && editor.protectedTask && tasks.aiTaskRunning()
                 && popup == null && !isFinishing() && address.matches(editor.getUrl()));
@@ -438,7 +439,7 @@ public final class MainActivity extends Activity {
 
     @Override public void onWindowFocusChanged(boolean focused) {
         super.onWindowFocusChanged(focused);
-        if (focused) updatePreviewDisplay();
+        if (focused) updateBackgroundDisplays();
         updateShortcuts();
     }
 
@@ -450,13 +451,13 @@ public final class MainActivity extends Activity {
         super.onStart();
         if (browser != null) browser.cancelCapture();
         started = true;
-        updatePreviewDisplay();
+        updateBackgroundDisplays();
     }
 
     @Override protected void onStop() {
         if (browser != null) browser.cancelCapture();
         started = false;
-        updatePreviewDisplay();
+        updateBackgroundDisplays();
         super.onStop();
     }
 

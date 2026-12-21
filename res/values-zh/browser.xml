@@ -127,6 +127,7 @@
 
     <string name="browser_capture_timeout">等待网页截图超时</string>
     <string name="browser_capture_not_ready">网页正在截图或尚未就绪</string>
+    <string name="browser_layout_window_failed">无法创建浏览器后台窗口</string>
     <string name="browser_capture_window_failed">无法创建后台截图窗口</string>
     <string name="browser_capture_failed">网页截图失败，PixelCopy %1$d</string>
     <string name="browser_capture_encode_failed">无法编码网页截图</string>
