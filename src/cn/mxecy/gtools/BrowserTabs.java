@@ -180,12 +180,8 @@ final class BrowserTabs {
         return URLUtil.isHttpsUrl(value) || "localhost".equalsIgnoreCase(host) || Objects.equals("127.0.0.1", host);
     }
 
-    boolean canShare(String url) {
-        return allowedUrl(url) && !activity.isEditorSite(url);
-    }
-
     boolean shared(Tab tab) {
-        return automation != null && tabs.contains(tab) && canShare(tab.url());
+        return automation != null && tabs.contains(tab) && allowedUrl(tab.url());
     }
 
     void showSelected() {

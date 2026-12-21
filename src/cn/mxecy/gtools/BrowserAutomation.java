@@ -64,8 +64,8 @@ final class BrowserAutomation {
 
     private String url(JSONObject args) {
         String url = args.optString("url").trim();
-        if (!tabs.canShare(url)) {
-            throw new IllegalArgumentException(getString(R.string.browser_outside_editor_required));
+        if (!BrowserTabs.allowedUrl(url)) {
+            throw new IllegalArgumentException(getString(R.string.browser_unsupported_url));
         }
         return url;
     }

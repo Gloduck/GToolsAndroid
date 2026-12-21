@@ -96,7 +96,6 @@
     <string name="browser_reset_text_size">重置文字大小</string>
 
     <string name="browser_tab_closed">标签页已关闭</string>
-    <string name="browser_outside_editor_required">请使用编辑器站点以外的网页地址</string>
     <string name="browser_ai_unavailable">此页面不支持 AI 操作</string>
     <string name="browser_snapshot_outdated">网页已跳转，请重新获取快照</string>
     <string name="browser_no_previous_page">没有上一页</string>

@@ -96,7 +96,6 @@
     <string name="browser_reset_text_size">Reset text size</string>
 
     <string name="browser_tab_closed">Tab closed</string>
-    <string name="browser_outside_editor_required">Choose a page outside the editor site</string>
     <string name="browser_ai_unavailable">AI cannot control this page</string>
     <string name="browser_snapshot_outdated">The page changed. Take another snapshot.</string>
     <string name="browser_no_previous_page">No previous page</string>
