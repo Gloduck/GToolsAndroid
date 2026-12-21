@@ -132,6 +132,7 @@ class IDBObjectStore {
         const id = record.id ?? records.size + 1;
         records.set(id, structuredClone({...record, id}));
         queueMicrotask(() => this.transaction.oncomplete());
+        return {result: id};
     }
 
     getAll() {
@@ -160,10 +161,11 @@ test('最近工作区经过结构化克隆后仍可打开，同一目录只保�
     };
     const editor = new EditorDatabase();
     editor.open = async () => database;
-    await editor.rememberWorkspace(await showDirectoryPicker());
-    await editor.rememberWorkspace(await showDirectoryPicker());
+    const id = await editor.rememberWorkspace(await showDirectoryPicker());
+    assert.equal(await editor.rememberWorkspace(await showDirectoryPicker()), id);
     const records = await editor.listRecentWorkspaces();
     assert.equal(records.length, 1);
+    assert.equal(records[0].id, id);
     const provider = new BrowserHandleProvider({root: records[0].handle});
     assert.equal((await provider.list())[0].name, file.name);
 });

@@ -5,7 +5,6 @@ function installCapture(call) {
     const targets = new WeakMap();
     const sessions = new WeakMap();
     const markerOffset = 9;
-    const nextFrame = () => new Promise(resolve => requestAnimationFrame(resolve));
     const denied = () => new DOMException('请先显示并共享当前预览', 'NotAllowedError');
     const unreadable = reason => new DOMException(reason, 'NotReadableError');
     const media = navigator.mediaDevices || {};
@@ -21,7 +20,8 @@ function installCapture(call) {
     }
 
     function measure(frame) {
-        if (document.hidden || !isPreview(frame)) throw denied();
+        if (!isPreview(frame)) throw denied();
+        if (document.hidden) throw unreadable('预览窗口切换中');
         const bounds = frame.getBoundingClientRect();
         const {left, top, right, bottom, width, height} = bounds;
         const viewport = window.visualViewport;
@@ -73,36 +73,54 @@ function installCapture(call) {
         const pane = frame.closest('.preview-pane');
         pane?.setAttribute('data-gtools-capturing', '');
         frame.setAttribute('data-gtools-preview', '');
-        request.restore = () => {
+        request.restore = read => {
             marker.remove();
             frame.removeAttribute('data-gtools-preview');
             pane?.removeAttribute('data-gtools-capturing');
             request.restore = null;
-            return call('preview.release', {token});
+            return call('preview.release', {token, read});
         };
         return color;
     }
 
     async function readFrame(session, request) {
         const {frame, token} = session;
+        // 同一个 WebView 换窗口时会短暂隐藏。等待仍受网页本次截图的超时和取消控制。
+        if (document.hidden) {
+            await new Promise(resolve => {
+                const resume = () => {
+                    document.removeEventListener('visibilitychange', resume);
+                    request.restore = null;
+                    resolve();
+                };
+                request.restore = resume;
+                document.addEventListener('visibilitychange', resume);
+            });
+            if (session.request !== request || session.stopped) throw denied();
+        }
         const {pixels} = measure(frame);
         // 原生窗口先保留当前画面，确认显示后再让底下的 iframe 参与绘制。
-        await call('preview.hold', {token, ...pixels});
-        if (session.request !== request || session.stopped) {
-            await call('preview.release', {token});
-            throw denied();
-        }
-        const color = revealPreview(session, request);
-        let data;
+        // 等待窗口就绪期间也能取消，迟到的 hold 回调不能再释放下一次请求。
+        request.restore = () => call('preview.release', {token});
         try {
-            await nextFrame();
-            await nextFrame();
-            checkFrame(session, request, pixels);
-            data = await call('preview.frame', {token, color});
-            checkFrame(session, request, pixels);
+            await call('preview.hold', {token, ...pixels});
         } finally {
-            await request.restore?.();
+            request.restore = null;
         }
+        if (session.request !== request || session.stopped) throw denied();
+        const color = revealPreview(session, request);
+        let data, read = false;
+        try {
+            // 原生端会等 WebView 提交画面并校验色标，换窗口时不再额外等两次动画回调。
+            checkFrame(session, request, pixels);
+            await call('preview.frame', {token, color});
+            checkFrame(session, request, pixels);
+            read = true;
+        } finally {
+            // 拷贝后先恢复页面，再让原生端编码，等待图片时不露出预览和色标。
+            data = await request.restore?.(read);
+        }
+        if (session.request !== request || session.stopped) throw denied();
         const image = new Image();
         image.src = 'data:image/png;base64,' + data;
         await image.decode();

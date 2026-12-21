@@ -11,6 +11,7 @@ import android.util.Base64;
 import android.view.Gravity;
 import android.view.PixelCopy;
 import android.view.View;
+import android.view.Window;
 import android.webkit.WebView;
 import android.widget.ImageView;
 import android.widget.PopupWindow;
@@ -35,12 +36,21 @@ final class PreviewCapture {
     private final Handler main = new Handler(Looper.getMainLooper());
     private AlertDialog prompt;
     private volatile String token;
+    private PreviewDisplay display;
+    private boolean background;
+    private Bitmap captured;
     private Reply pending;
+    private Reply releasing;
+    private Runnable takeFrame;
+    private Window pendingWindow;
     private final Runnable timeout = () -> fail(pending, "等待 WebView 提交画面超时或页面已关闭");
     private PopupWindow still;
     private Rect previewArea;
     private int markerLeft;
-    private final Runnable dismiss = this::dismissStill;
+    private final Runnable dismiss = () -> {
+        if (releasing == null && pending != null) fail(pending, "预览帧已超时");
+        finishRelease();
+    };
 
     PreviewCapture(MainActivity activity, WebView view, Executor worker) {
         this.activity = activity;
@@ -48,10 +58,38 @@ final class PreviewCapture {
         this.worker = worker;
     }
 
+    void setBackground(boolean enabled) {
+        if (token == null) return;
+        background = enabled;
+        if (enabled && display == null) {
+            // 只在新窗口可用时沿用本次请求的区域和色标。
+            if (releasing != null) finishRelease();
+            else removeStill();
+            display = PreviewDisplay.open(activity, view, () -> setBackground(false));
+            if (display == null) {
+                if (pending != null) fail(pending, "后台预览窗口不可用");
+                finishRelease();
+                return;
+            }
+        } else if (!enabled && display != null) {
+            if (pending != null) fail(pending, "预览窗口切换中");
+            // 已经临时显示预览时，先在原窗口提交恢复后的页面，再挂回前台。
+            if (previewArea == null || display.window() == null) finishRelease();
+        }
+        resumeCapture();
+    }
+
+    private Window captureWindow() {
+        if (display != null) return display.window();
+        return activity.editorVisible() ? activity.getWindow() : null;
+    }
+
     void stop() {
+        if (pending != null) fail(pending, "预览共享已停止");
         token = null;
-        if (pending != null) timeout.run();
-        dismissStill();
+        background = false;
+        recycleCapture();
+        finishRelease();
         if (prompt != null) prompt.dismiss();
     }
 
@@ -63,18 +101,19 @@ final class PreviewCapture {
             if (authorized) stop();
             reply.success(true);
         } else if ("preview.release".equals(op)) {
-            if (authorized && still != null) releaseStill(reply);
+            if (authorized) releaseStill(args.optBoolean("read"), reply);
             else reply.success(true);
-        } else if (!activity.editorVisible()) {
-            reply.error("NotAllowedError", "请先返回编辑器");
         } else if ("preview.start".equals(op) && prompt == null && token == null) {
-            requestPermission(reply);
+            if (activity.editorVisible()) requestPermission(reply);
+            else reply.error("NotAllowedError", "请先返回编辑器");
         } else if (!authorized || pending != null) {
             reply.error("NotAllowedError", "请重新共享预览");
-        } else if ("preview.hold".equals(op) && still == null) {
-            hold(args, reply);
-        } else if ("preview.frame".equals(op) && still != null) {
-            captureFrame(args.optInt("color", -1), authorization, reply);
+        } else if (!activity.started() && display == null) {
+            reply.error("NotAllowedError", "请先返回编辑器");
+        } else if ("preview.hold".equals(op) && (previewArea == null || releasing != null)) {
+            begin(reply, () -> hold(args, reply));
+        } else if ("preview.frame".equals(op) && previewArea != null && releasing == null) {
+            begin(reply, () -> captureFrame(args.optInt("color", -1), reply));
         } else {
             reply.error("NotReadableError", "预览尚未就绪");
         }
@@ -82,7 +121,7 @@ final class PreviewCapture {
 
     private void requestPermission(Reply reply) {
         prompt = new AlertDialog.Builder(activity).setTitle("允许 AI 截取本次预览？")
-                .setMessage("编辑器可按需截取当前预览区域并发送给 AI。点停止共享或关闭预览即可撤销。")
+                .setMessage("编辑器可按需截取当前预览并发送给 AI，切到后台后也可继续。停止共享或关闭预览即可撤销。")
                 .setPositiveButton("允许", (dialog, which) -> {
                     token = UUID.randomUUID().toString();
                     reply.success(token);
@@ -92,13 +131,55 @@ final class PreviewCapture {
                 .setOnDismissListener(dialog -> prompt = null).show();
     }
 
-    private void releaseStill(Reply reply) {
-        // 等原来的页面重新提交后再撤下静帧，避免最后一帧露出预览。
-        PopupWindow current = still;
-        afterWebFrame(() -> {
-            if (current == still) dismissStill();
+    private void releaseStill(boolean read, Reply reply) {
+        if (pending != null) fail(pending, "截图已取消");
+        if (releasing != null) {
             reply.success(true);
+            return;
+        }
+        if (!read) recycleCapture();
+        if (read && captured == null) {
+            finishRelease();
+            reply.error("NotReadableError", "预览帧已失效");
+            return;
+        }
+        releasing = reply;
+        if (previewArea == null || (display == null && !activity.editorVisible())) {
+            finishRelease();
+            return;
+        }
+        afterWebFrame(() -> {
+            if (releasing == reply) finishRelease();
         });
+    }
+
+    private void recycleCapture() {
+        if (captured != null) captured.recycle();
+        captured = null;
+    }
+
+    private void finishRelease() {
+        main.removeCallbacks(dismiss);
+        removeStill();
+        if (!background && display != null) {
+            display.close();
+            display = null;
+        }
+        Reply reply = releasing;
+        releasing = null;
+        if (reply == null) {
+            recycleCapture();
+        } else if (captured == null) {
+            reply.success(true);
+        } else {
+            Bitmap pixels = captured;
+            int cropLeft = previewArea.left - markerLeft;
+            String authorization = token;
+            captured = null;
+            worker.execute(() -> encodePreview(pixels, cropLeft, authorization, reply));
+        }
+        previewArea = null;
+        resumeCapture();
     }
 
     private void hold(JSONObject args, Reply reply) {
@@ -108,27 +189,29 @@ final class PreviewCapture {
         markerLeft = args.optInt("markerLeft", -1);
         if (markerLeft < 0 || area.left - markerLeft < 6 || area.top < 0 || area.isEmpty()
                 || (long) (area.right - markerLeft) * area.height() > MAX_FRAME_PIXELS) {
-            reply.error("NotReadableError", "预览区域无效或过大");
+            fail(reply, "预览区域无效或过大");
+            return;
+        }
+        // 私有显示器不向用户展示，无需再复制一张静帧遮盖页面。
+        if (display != null) {
+            holdReady(area, reply);
             return;
         }
         // WebView 合成时会对视口和 iframe 边界分别取整，静帧多盖一个 dp。
         int edge = (int) Math.ceil(view.getResources().getDisplayMetrics().density);
         Rect band = windowRect(Math.max(0, markerLeft - edge), Math.max(0, area.top - edge),
                 Math.min(width, area.right + edge), Math.min(height, area.bottom + edge));
-        begin(reply);
         copyWindow(band, reply, "窗口暂时无法取帧", (result, pixels) -> {
-            if (result != PixelCopy.SUCCESS || !activity.editorVisible()
-                    || width != view.getWidth() || height != view.getHeight()) {
+            if (result != PixelCopy.SUCCESS || width != view.getWidth() || height != view.getHeight()) {
                 pixels.recycle();
                 fail(reply, "无法保留当前画面");
                 return;
             }
-            previewArea = area;
-            showStill(band, pixels, reply);
+            showStill(area, band, pixels, reply);
         });
     }
 
-    private void showStill(Rect band, Bitmap pixels, Reply reply) {
+    private void showStill(Rect area, Rect band, Bitmap pixels, Reply reply) {
         // 独立窗口只用于本机显示。后续 PixelCopy 读取底层 Activity，静帧不传给网页。
         ImageView image = new ImageView(activity);
         image.setImageBitmap(pixels);
@@ -136,16 +219,19 @@ final class PreviewCapture {
         still.setAnimationStyle(0);
         still.setClippingEnabled(false);
         still.showAtLocation(view, Gravity.TOP | Gravity.LEFT, band.left, band.top);
-        main.postDelayed(dismiss, STILL_TIMEOUT_MS);
         image.post(() -> afterCommit(image, () -> {
-            if (pending != reply) return;
-            finish();
-            reply.success(true);
+            if (pending == reply && still != null) holdReady(area, reply);
         }));
     }
 
-    private void dismissStill() {
-        main.removeCallbacks(dismiss);
+    private void holdReady(Rect area, Reply reply) {
+        previewArea = area;
+        main.postDelayed(dismiss, STILL_TIMEOUT_MS);
+        finish();
+        reply.success(true);
+    }
+
+    private void removeStill() {
         if (still != null) still.dismiss();
         still = null;
     }
@@ -167,18 +253,35 @@ final class PreviewCapture {
         }
     }
 
-    private void begin(Reply reply) {
+    private void begin(Reply reply, Runnable action) {
         pending = reply;
+        takeFrame = action;
+        resumeCapture();
+    }
+
+    private void resumeCapture() {
+        // 取消后可立即请求下一帧，等上次遮罩撤下再取图。
+        if (pending == null || releasing != null) return;
+        Window window = captureWindow();
+        if (pendingWindow != null && pendingWindow == window) return;
+        // 换窗口后重新等待该窗口的提交，网页原有的总超时和取消仍会结束本次请求。
+        main.removeCallbacks(timeout);
         main.postDelayed(timeout, FRAME_TIMEOUT_MS);
+        pendingWindow = window;
+        if (window != null) takeFrame.run();
     }
 
     private void finish() {
         main.removeCallbacks(timeout);
         pending = null;
+        takeFrame = null;
+        pendingWindow = null;
     }
 
     private void fail(Reply reply, String message) {
         finish();
+        // 静帧未提交时，网页不会调用 release，重试前必须撤下它。
+        if (previewArea == null) removeStill();
         reply.error("NotReadableError", message);
     }
 
@@ -192,11 +295,19 @@ final class PreviewCapture {
     }
 
     private void copyWindow(Rect source, Reply reply, String invalidMessage, BiConsumer<Integer, Bitmap> onCopy) {
+        Window window = pendingWindow;
         Bitmap pixels = Bitmap.createBitmap(source.width(), source.height(), Bitmap.Config.ARGB_8888);
         try {
-            PixelCopy.request(activity.getWindow(), source, pixels, result -> {
-                if (pending == reply) onCopy.accept(result, pixels);
-                else pixels.recycle();
+            PixelCopy.request(window, source, pixels, result -> {
+                if (pending != reply || window != pendingWindow) {
+                    pixels.recycle();
+                } else if (window != captureWindow()) {
+                    // 失焦到 onStop 之间尚无可用窗口，等切换完成或前台重新获焦。
+                    pendingWindow = null;
+                    pixels.recycle();
+                } else {
+                    onCopy.accept(result, pixels);
+                }
             }, main);
         } catch (IllegalArgumentException error) {
             pixels.recycle();
@@ -204,33 +315,33 @@ final class PreviewCapture {
         }
     }
 
-    private void captureFrame(int color, String authorization, Reply reply) {
+    private void captureFrame(int color, Reply reply) {
         if (color < 0) {
-            reply.error("NotReadableError", "预览尚未就绪");
+            fail(reply, "预览尚未就绪");
             return;
         }
-        begin(reply);
+        Window window = pendingWindow;
         afterWebFrame(() -> {
-            if (pending != reply) return;
-            if (!activity.editorVisible() || still == null) {
+            if (pending != reply || window != pendingWindow) return;
+            if (previewArea == null) {
                 fail(reply, "窗口已切换");
                 return;
             }
             Rect area = previewArea;
-            int cropLeft = area.left - markerLeft;
             Rect source = windowRect(markerLeft, area.top, area.right, area.bottom);
             copyWindow(source, reply, "窗口暂时无法取帧，或取帧区域无效", (result, pixels) -> {
                 String reason = null;
                 if (result != PixelCopy.SUCCESS) reason = "PixelCopy 错误码 " + result;
-                else if (!Objects.equals(authorization, token) || !activity.editorVisible()) reason = "预览已关闭或窗口失去焦点";
                 else if (!matchesMarker(pixels.getPixel(3, pixels.getHeight() / 2), color)) reason = "预览帧校验色标不匹配";
                 if (reason != null) {
                     pixels.recycle();
                     fail(reply, reason);
                     return;
                 }
+                // 像素已独立，通知网页立即撤下色标。只在它确认读取后编码。
+                captured = pixels;
                 finish();
-                worker.execute(() -> encodePreview(pixels, cropLeft, authorization, reply));
+                reply.success(true);
             });
         });
     }

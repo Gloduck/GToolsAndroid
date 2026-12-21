@@ -25,6 +25,7 @@ import android.view.WindowInsetsController;
 import android.view.WindowManager;
 import android.webkit.ValueCallback;
 import android.webkit.ConsoleMessage;
+import android.webkit.URLUtil;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
@@ -56,6 +57,23 @@ public final class MainActivity extends Activity {
     final RequestLog requests = new RequestLog();
     TaskSupport tasks;
     LocalExecutor local;
+    BrowserTabs browser;
+
+    boolean isEditorSite(String url) {
+        if (address == null || url == null || url.isEmpty()) return false;
+        // 网站路径和查询参数不受编辑器入口的路径格式限制，单独比较来源。
+        Uri uri = Uri.parse(url);
+        return address.sameOrigin(uri.getScheme() + "://" + uri.getEncodedAuthority());
+    }
+
+    void browserChanged() {
+        if (!browser.visible() && !isFinishing() && !isDestroyed()) {
+            if (editor == null || loadingFailed) settings.editAddress(address);
+            else if (popup == null) editor.requestFocus();
+        }
+        updateShortcuts();
+        updatePreviewDisplay();
+    }
 
     boolean started() { return started; }
     boolean resumed() { return resumed; }
@@ -71,6 +89,14 @@ public final class MainActivity extends Activity {
 
     void setTaskProtection(boolean active) {
         if (editor != null) editor.setTaskProtection(active);
+        updatePreviewDisplay();
+    }
+
+    private void updatePreviewDisplay() {
+        if (bridge == null) return;
+        // 手动保护和本机执行器可以单独运行，只有 AI 任务需要在后台继续绘制预览。
+        bridge.setBackgroundPreview((!started || browser.visible()) && editor.protectedTask && tasks.aiTaskRunning()
+                && popup == null && !isFinishing() && address.matches(editor.getUrl()));
     }
 
     int dp(int value) {
@@ -112,6 +138,7 @@ public final class MainActivity extends Activity {
         tasks = new TaskSupport(this, preferences);
         local = new LocalExecutor(this);
         settings = new EditorSettings(this, preferences);
+        browser = new BrowserTabs(this, layout);
         settings.start();
     }
 
@@ -145,6 +172,7 @@ public final class MainActivity extends Activity {
     }
 
     private void releasePage() {
+        if (browser != null) browser.disconnect();
         if (tasks != null) tasks.reset();
         if (local != null) local.stop(false);
         requests.clear();
@@ -196,6 +224,7 @@ public final class MainActivity extends Activity {
     @Override public void onConfigurationChanged(Configuration config) {
         super.onConfigurationChanged(config);
         if (editor != null) settings.restoreZoom(address);
+        if (browser != null) browser.layoutChanged();
     }
 
     void retryIfFailed() {
@@ -286,8 +315,10 @@ public final class MainActivity extends Activity {
         @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
             if (view != editor) return true;
             if (!request.isForMainFrame() || selected.matches(request.getUrl().toString())) return false;
-            if (request.hasGesture()) openLink(request.getUrl());
-            else if (request.isRedirect()) showFailure();
+            if (request.hasGesture()) {
+                Uri uri = request.getUrl();
+                if (URLUtil.isNetworkUrl(uri.toString())) browser.openManual(uri.toString());
+            } else if (request.isRedirect()) showFailure();
             return true;
         }
 
@@ -310,6 +341,20 @@ public final class MainActivity extends Activity {
         }
     }
 
+    boolean chooseBrowserFile(ValueCallback<Uri[]> callback, WebChromeClient.FileChooserParams params) {
+        if (attachments != null) return false;
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                .setType("*/*").putExtra(Intent.EXTRA_ALLOW_MULTIPLE,
+                        params.getMode() == WebChromeClient.FileChooserParams.MODE_OPEN_MULTIPLE);
+        try {
+            startActivityForResult(intent, ATTACHMENTS);
+            attachments = callback;
+            return true;
+        } catch (ActivityNotFoundException error) {
+            return false;
+        }
+    }
+
     private final class Chrome extends WebChromeClient {
         @Override public boolean onConsoleMessage(ConsoleMessage message) {
             requests.console(message);
@@ -318,17 +363,8 @@ public final class MainActivity extends Activity {
 
         @Override public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback,
                                                   FileChooserParams params) {
-            if (view != editor || attachments != null || !address.matches(view.getUrl())) return false;
-            Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
-                    .setType("*/*").putExtra(Intent.EXTRA_ALLOW_MULTIPLE,
-                            params.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE);
-            try {
-                startActivityForResult(intent, ATTACHMENTS);
-                attachments = callback;
-                return true;
-            } catch (ActivityNotFoundException error) {
-                return false;
-            }
+            if (view != editor || !address.matches(view.getUrl())) return false;
+            return chooseBrowserFile(callback, params);
         }
 
         @Override public boolean onCreateWindow(WebView view, boolean dialog, boolean userGesture, Message result) {
@@ -347,7 +383,7 @@ public final class MainActivity extends Activity {
                     child.post(() -> {
                         if (popup != child) return;
                         closePopup();
-                        openLink(uri);
+                        browser.openManual(uri.toString());
                     });
                     return true;
                 }
@@ -370,7 +406,7 @@ public final class MainActivity extends Activity {
     }
 
     boolean editorVisible() {
-        return popup == null && !isFinishing() && !isDestroyed() && hasWindowFocus()
+        return popup == null && !browser.visible() && !isFinishing() && !isDestroyed() && hasWindowFocus()
                 && editor != null && editor.isShown() && editor.getWindowVisibility() == View.VISIBLE
                 && address.matches(editor.getUrl());
     }
@@ -382,20 +418,25 @@ public final class MainActivity extends Activity {
 
     @Override public void onWindowFocusChanged(boolean focused) {
         super.onWindowFocusChanged(focused);
+        if (focused) updatePreviewDisplay();
         updateShortcuts();
     }
 
     private void updateShortcuts() {
-        ShortcutService.setForeground(this, resumed && hasWindowFocus() && editor != null && popup == null);
+        ShortcutService.setForeground(this, resumed && hasWindowFocus() && editor != null && popup == null && !browser.visible());
     }
 
     @Override protected void onStart() {
         super.onStart();
+        if (browser != null) browser.cancelCapture();
         started = true;
+        updatePreviewDisplay();
     }
 
     @Override protected void onStop() {
+        if (browser != null) browser.cancelCapture();
         started = false;
+        updatePreviewDisplay();
         super.onStop();
     }
 
@@ -449,6 +490,7 @@ public final class MainActivity extends Activity {
     }
 
     private void handleBack() {
+        if (browser != null && browser.back()) return;
         if (popup != null) closePopup();
         else if (address != null) settings.showMenu(address);
         else finish();
@@ -472,6 +514,7 @@ public final class MainActivity extends Activity {
     @Override protected void onDestroy() {
         ShortcutService.setForeground(this, false);
         closeEditor();
+        if (browser != null) browser.destroy();
         super.onDestroy();
     }
 }

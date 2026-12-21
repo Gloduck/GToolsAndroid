@@ -1,3 +1,4 @@
+import {getEventListeners} from 'node:events';
 import {test} from 'node:test';
 import {setImmediate as settle} from 'node:timers/promises';
 import assert from 'node:assert/strict';
@@ -9,7 +10,7 @@ import {createPreviewCapture} from '../../GTools/frontend/src/shared/preview/cap
 const source = readFileSync(new URL('../assets/capture.js', import.meta.url), 'utf8');
 
 // 用真实预览模块驱动兼容层，模拟 WebView 和原生端。不替代设备上 PixelCopy 的像素检查。
-function setup(onFrame, onHold) {
+function setup(onFrame, onHold, onRelease) {
     const calls = [];
     const pane = {
         setAttribute(name) { this.attribute = name; },
@@ -34,18 +35,27 @@ function setup(onFrame, onHold) {
         pause() {}
         requestVideoFrameCallback(callback) { return setTimeout(callback, 0); }
         cancelVideoFrameCallback(id) { clearTimeout(id); }
+        // 模拟视频中已有可用画面，验证等待新帧时不会回退到旧画面。
+        get readyState() { return 4; }
         get videoWidth() { return 640; }
         get videoHeight() { return 400; }
     }
+    const drawn = [];
     class Image { async decode() {} }
-    const document = {
-        head: {append(style) { document.css = style.textContent; }}, body: {append() {}},
+    const document = Object.assign(new EventTarget(), {
+        hidden: false,
+        head: {append(style) { document.css = style.textContent; }},
+        body: {append(marker) { document.marker = marker; }},
         elementFromPoint: () => frame,
         createElement: name => name === 'video' ? new Video() : {
-            style: {}, remove() {}, captureStream: () => stream, toBlob: resolve => resolve(new Blob()),
-            getContext: () => ({drawImage() {}, fillRect() {}}),
+            style: {}, remove() { if (document.marker === this) delete document.marker; },
+            captureStream: () => stream, toBlob: resolve => resolve(new Blob()),
+            getContext: () => ({
+                drawImage(image) { if (image instanceof Image) drawn.push(image.src); },
+                fillRect() {},
+            }),
         },
-    };
+    });
     frame.ownerDocument = document;
     const navigator = {mediaDevices: {}, userActivation: {isActive: true}};
     const window = Object.assign(new EventTarget(), {
@@ -53,7 +63,7 @@ function setup(onFrame, onHold) {
     });
     const install = runInNewContext(source + '\ninstallCapture', {
         navigator, window, document, HTMLVideoElement: Video, DOMException, Event, Image,
-        crypto: webcrypto, requestAnimationFrame: queueMicrotask, visualViewport: window.visualViewport,
+        crypto: webcrypto,
     });
     install(async (method, args) => {
         calls.push([method, args]);
@@ -62,15 +72,19 @@ function setup(onFrame, onHold) {
             await onHold?.();
         } else if (method === 'preview.frame') {
             assert.equal(frame.attribute, 'data-gtools-preview');
+            assert.ok(document.marker);
             await onFrame?.();
         } else if (method === 'preview.release') {
             assert.equal(frame.attribute, undefined);
+            assert.equal(pane.attribute, undefined);
+            assert.equal(document.marker, undefined);
+            if (args.read === true) return onRelease ? onRelease() : 'image';
         }
         return 'value';
     });
     Object.defineProperty(globalThis, 'navigator', {value: navigator, configurable: true});
     Object.assign(globalThis, {document, CropTarget: window.CropTarget});
-    return {frame, pane, calls, viewport: window.visualViewport, capture: createPreviewCapture(() => frame, () => {})};
+    return {frame, pane, calls, drawn, viewport: window.visualViewport, capture: createPreviewCapture(() => frame, () => {})};
 }
 
 const operations = calls => calls.map(([op]) => op);
@@ -107,16 +121,31 @@ test('分栏截图只在取帧期间排除预览拖动条，结束后恢复拖�
     capture.stop();
 });
 
-test('原生静帧还没显示时取消请求，不显示预览也不读取预览像素', async () => {
-    let ready;
-    const {capture, calls, frame} = setup(null, () => new Promise(resolve => { ready = resolve; }));
+test('原生静帧还没显示时取消请求立即释放，迟到的确认不影响下一次取帧', async () => {
+    let confirmHold, finishFrame;
+    const {capture, calls, frame, pane} = setup(
+        () => new Promise(resolve => { finishFrame = resolve; }),
+        () => { if (!confirmHold) return new Promise(resolve => { confirmHold = resolve; }); },
+    );
     await capture.start();
     await assert.rejects(capture.screenshot({timeoutMs: 120}, () => true), /Timed out/);
+    const cancelled = ['preview.start', 'preview.hold', 'preview.release'];
+    assert.deepEqual(operations(calls), cancelled);
+    assert.notEqual(calls.at(-1)[1].read, true);
     assert.equal(frame.attribute, undefined);
-    ready();
+
+    const next = capture.screenshot({}, () => true);
     await settle();
-    assert.deepEqual(operations(calls), ['preview.start', 'preview.hold', 'preview.release']);
+    assert.equal(calls.at(-1)[0], 'preview.frame');
+    confirmHold();
+    await settle();
+    assert.equal(frame.attribute, 'data-gtools-preview');
+    assert.equal(pane.attribute, 'data-gtools-capturing');
+    assert.equal(calls.at(-1)[0], 'preview.frame');
+    finishFrame();
+    assert.equal((await next).width, 640);
     capture.stop();
+    assert.deepEqual(operations(calls), [...cancelled, ...oneFrame, 'preview.stop']);
 });
 
 test('只绑定页面交给 CropTarget 的沙箱预览，拒绝其他文档、已移除或非沙箱的元素', async () => {
@@ -157,6 +186,9 @@ test('合成器第一次未就绪时重新请求新帧，不要求用户重新�
     await capture.start();
     await capture.screenshot({}, () => true);
     assert.equal(attempts, 2);
+    const releases = calls.filter(([op]) => op === 'preview.release');
+    assert.notEqual(releases[0][1].read, true);
+    assert.equal(releases[1][1].read, true);
     assert.equal(capture.getState().status, 'active');
     capture.stop();
     assert.deepEqual(operations(calls), ['preview.start', ...oneFrame, ...oneFrame, 'preview.stop']);
@@ -210,6 +242,7 @@ test('取消取帧后复用共享，迟到的旧帧不能提前释放新帧', as
     assert.equal(frame.attribute, undefined);
     assert.equal(pane.attribute, undefined);
     assert.deepEqual(operations(calls), ['preview.start', ...oneFrame]);
+    assert.notEqual(calls.at(-1)[1].read, true);
 
     const next = capture.screenshot({}, () => true);
     await settle();
@@ -221,6 +254,83 @@ test('取消取帧后复用共享，迟到的旧帧不能提前释放新帧', as
     assert.equal(calls.at(-1)[0], 'preview.frame');
     pending[1]();
     assert.equal((await next).width, 640);
+    capture.stop();
+    assert.deepEqual(operations(calls), ['preview.start', ...oneFrame, ...oneFrame, 'preview.stop']);
+});
+
+test('切换窗口时首次保留画面失败，沿用授权并按新尺寸重新取帧', async () => {
+    let attempts = 0;
+    const {capture, calls, frame} = setup(null, () => {
+        if (++attempts !== 1) return;
+        frame.getBoundingClientRect = () => ({
+            left: 40, right: 300, top: 240, bottom: 500, width: 260, height: 260,
+        });
+        throw new DOMException('窗口切换', 'NotReadableError');
+    });
+    await capture.start();
+    navigator.userActivation.isActive = false;
+    await capture.screenshot({}, () => true);
+    assert.deepEqual(operations(calls), ['preview.start', 'preview.hold', ...oneFrame]);
+    const bounds = calls.filter(([op]) => op === 'preview.hold').map(([, rect]) => [rect.right, rect.top]);
+    assert.deepEqual(bounds, [[720, 600], [600, 480]]);
+    capture.stop();
+});
+
+test('已授权预览暂时隐藏时等待可见，恢复后继续本次截图', async () => {
+    const {capture, calls} = setup();
+    await capture.start();
+    document.hidden = true;
+    const shot = capture.screenshot({timeoutMs: 500}, () => true);
+    await settle();
+    assert.deepEqual(operations(calls), ['preview.start']);
+    document.hidden = false;
+    document.dispatchEvent(new Event('visibilitychange'));
+    await shot;
+    assert.equal(getEventListeners(document, 'visibilitychange').length, 0);
+    assert.deepEqual(operations(calls), ['preview.start', ...oneFrame]);
+    capture.stop();
+});
+
+test('隐藏期间取消截图会移除监听，恢复可见后仅响应新请求', async () => {
+    const {capture, calls} = setup();
+    await capture.start();
+    document.hidden = true;
+    let valid = true;
+    const cancelled = assert.rejects(capture.screenshot({}, () => valid), /Preview or capture changed/);
+    await settle();
+    const waiting = getEventListeners(document, 'visibilitychange').length;
+    valid = false;
+    await cancelled;
+    assert.equal(waiting, 1);
+    assert.equal(getEventListeners(document, 'visibilitychange').length, 0);
+    document.hidden = false;
+    document.dispatchEvent(new Event('visibilitychange'));
+    await settle();
+    assert.deepEqual(operations(calls), ['preview.start']);
+    await capture.screenshot({}, () => true);
+    assert.deepEqual(operations(calls), ['preview.start', ...oneFrame]);
+    capture.stop();
+});
+
+test('清理预览和色标后才读取图片，取消后迟到的图片不会成为新截图', async () => {
+    const pending = [];
+    const {capture, calls, frame, pane, drawn} = setup(null, null,
+        () => new Promise(resolve => pending.push(resolve)));
+    await capture.start();
+    await assert.rejects(capture.screenshot({}, () => false), /Preview or capture changed/);
+    assert.equal(pending.length, 1);
+
+    const next = capture.screenshot({}, () => true);
+    await settle();
+    assert.equal(pending.length, 2);
+    assert.equal(frame.attribute, undefined);
+    assert.equal(pane.attribute, undefined);
+    assert.equal(document.marker, undefined);
+    pending[0]('b2xk');
+    await settle();
+    pending[1]('bmV3');
+    await next;
+    assert.deepEqual(drawn, ['data:image/png;base64,bmV3']);
     capture.stop();
     assert.deepEqual(operations(calls), ['preview.start', ...oneFrame, ...oneFrame, 'preview.stop']);
 });

@@ -98,11 +98,15 @@ final class EditorBridge implements Closeable {
         } catch (JSONException invalid) {
             return;
         }
-        Reply reply = createReply(session, id, proxy);
+        BrowserAutomation browser = Objects.equals("browser", op) ? activity.browser.automation() : null;
+        Reply reply = createReply(session, id, proxy, browser);
         if (op.startsWith("fs.")) {
             io.execute(() -> {
                 if (session == files) session.handle(op, args, reply);
             });
+        } else if ("browser".equals(op)) {
+            if (browser == null) reply.error("NotAllowedError", "请先连接浏览器助手");
+            else browser.handle(args, reply);
         } else if (op.startsWith("preview.")) {
             capture.handle(op, args, reply);
         } else {
@@ -110,13 +114,15 @@ final class EditorBridge implements Closeable {
         }
     }
 
-    private Reply createReply(EditorFiles session, int id, JavaScriptReplyProxy proxy) {
+    private Reply createReply(EditorFiles session, int id, JavaScriptReplyProxy proxy, BrowserAutomation browser) {
         return new Reply() {
             private void send(Object value, String error, String message) {
                 try {
                     String result = new JSONObject().put("id", id).put("value", value)
                             .put("error", error).put("message", message).toString();
                     main.post(() -> {
+                        // 重新连接仍在同一文档中，旧会话的异步结果不能交给新连接。
+                        if (browser != null && browser != activity.browser.automation()) return;
                         if (session == files && address.matches(view.getUrl())) proxy.postMessage(result);
                     });
                 } catch (JSONException invalid) {
@@ -130,6 +136,16 @@ final class EditorBridge implements Closeable {
 
     private void handlePageMessage(String op, JSONObject args, Reply reply) {
         switch (op) {
+            case "browser.connect":
+                if (!activity.editorVisible()) {
+                    reply.error("NotAllowedError", "请在编辑器中连接浏览器助手");
+                    return;
+                }
+                activity.browser.connect(io);
+                break;
+            case "browser.disconnect":
+                activity.browser.disconnect();
+                break;
             case "request":
                 activity.requests.record(args);
                 break;
@@ -182,6 +198,10 @@ final class EditorBridge implements Closeable {
         } else {
             reply.error("NotAllowedError", "无法写入剪贴板");
         }
+    }
+
+    void setBackgroundPreview(boolean enabled) {
+        capture.setBackground(enabled);
     }
 
     void checkRuntime(Consumer<JSONObject> callback) {

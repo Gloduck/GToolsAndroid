@@ -77,6 +77,8 @@ final class TaskSupport {
         return enabled() ? "自动保护 AI 和执行器 · 当前空闲" : "自动保护已关闭";
     }
 
+    boolean aiTaskRunning() { return busy; }
+
     private boolean protectAi() { return busy && !suppressed && enabled(); }
 
     private String protectionLabel() {

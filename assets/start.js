@@ -15,7 +15,7 @@ port.onmessage = event => {
 function call(op, args = {}) {
     return new Promise((resolve, reject) => {
         const id = ++sequence;
-        pending.set(id, {resolve, reject});
+        pending.set(id, {op, resolve, reject});
         try {
             const data = serialize({__proto__: null, guard, id, op, args});
             if (data.length > 1048576) throw new DOMException('请求数据过大', 'QuotaExceededError');
@@ -26,6 +26,52 @@ function call(op, args = {}) {
         }
     });
 }
+// 只有用户主动连接后才提供操作接口，切换文档时撤销整次连接。
+let browserSession;
+function browserDisconnected() {
+    return new DOMException('浏览器助手已断开', 'InvalidStateError');
+}
+function disconnectBrowser() {
+    if (!browserSession) return;
+    browserSession = null;
+    for (const [id, request] of pending) {
+        if (request.op !== 'browser' && request.op !== 'browser.connect') continue;
+        pending.delete(id);
+        request.reject(browserDisconnected());
+    }
+    call('browser.disconnect').catch(() => {});
+    if (window.gtoolsBrowser) {
+        delete window.gtoolsBrowser;
+        window.dispatchEvent(new Event('gtools-browser-change'));
+    }
+}
+
+Object.defineProperty(window, 'gtoolsBrowserConnect', {value: async interactive => {
+    if (window.gtoolsBrowser) return true;
+    if (interactive !== true || browserSession) return false;
+    if (!navigator.userActivation?.isActive) throw new DOMException('请点击连接浏览器助手', 'NotAllowedError');
+    const session = (action, args = {}) => {
+        if (browserSession !== session) return Promise.reject(browserDisconnected());
+        return call('browser', {...args, action});
+    };
+    browserSession = session;
+    try {
+        await call('browser.connect');
+    } catch (error) {
+        if (browserSession !== session) return false;
+        browserSession = null;
+        throw error;
+    }
+    if (browserSession !== session) return false;
+    session.disconnectExtension = () => {
+        if (browserSession === session) disconnectBrowser();
+    };
+    window.gtoolsBrowser = session;
+    window.dispatchEvent(new Event('gtools-browser-change'));
+    return true;
+}});
+window.addEventListener('pagehide', disconnectBrowser);
+
 installDevice(call);
 installFiles(call);
 installCapture(call);

@@ -70,6 +70,7 @@ final class EditorSettings {
 
     void showMenu(EditorAddress current) {
         Drawer drawer = new Drawer();
+        drawer.items.addView(activity.browser.shortcut(drawer::dismiss));
         drawer.section("编辑器");
         drawer.action("编辑器地址", current.origin + current.path, () -> editAddress(current));
         drawer.action("强制重新加载", "清除网页资源缓存并重新打开", this::confirmReload);
@@ -316,6 +317,7 @@ final class EditorSettings {
         AlertDialog dialog = new AlertDialog.Builder(activity).setTitle("编辑器地址")
                 .setView(scroll)
                 .setPositiveButton("打开", null)
+                .setNeutralButton("浏览器", (d, which) -> activity.browser.showSelected())
                 .setNegativeButton(current == null ? "退出" : "取消", (d, which) -> {
                     if (current == null) activity.finish();
                 })
