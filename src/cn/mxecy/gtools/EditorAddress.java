@@ -68,6 +68,12 @@ final class EditorAddress {
         return path;
     }
 
+    // 普通编辑器和 PWA 共用部署目录下的执行器资源。
+    String executorBase() {
+        String entry = path.replaceFirst("/codeEditor(?:/pwa)?/?$", "/");
+        return origin + entry.substring(0, entry.lastIndexOf('/') + 1) + "local-executor/";
+    }
+
     boolean sameOrigin(String source) {
         if (Objects.equals(origin, source)) return true;
         try {

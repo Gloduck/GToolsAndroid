@@ -120,7 +120,7 @@ final class LocalExecutor {
             panel.setOrientation(LinearLayout.VERTICAL);
             int pad = activity.dp(20);
             panel.setPadding(pad, pad / 2, pad, 0);
-            panel.addView(message("执行器来源\n" + ExecutorEngine.base(address)
+            panel.addView(message("执行器来源\n" + address.executorBase()
                     + "\n\n站点代码可读写应用数据和已授权文件。命令沿用网页审批设置，包括自动批准。"));
             panel.addView(message("工作目录（本机绝对路径）"));
             panel.addView(directoryInput());

@@ -96,14 +96,8 @@ final class ExecutorEngine implements Closeable {
         }
     }
 
-    static String base(EditorAddress address) {
-        String path = address.path.replaceFirst("/codeEditor/?$", "/");
-        String prefix = path.substring(0, path.lastIndexOf('/') + 1);
-        return address.origin + prefix + "local-executor/v1/";
-    }
-
     private byte[] download() throws Exception {
-        String base = base(address);
+        String base = address.executorBase();
         byte[] dex = read(base + "executor.dex", 1048576);
         String checksum = new String(read(base + "executor.dex.sha256", 256), StandardCharsets.US_ASCII).trim();
         StringBuilder sum = new StringBuilder();

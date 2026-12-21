@@ -6,6 +6,12 @@ public final class EditorAddressTest {
         equal("https://editor.example:8443/App/index.html?q=a%20b#code", editor.url);
         equal("https://editor.example:8443", editor.origin);
         equal("/App/index.html", editor.path);
+        equal("https://editor.example:8443/App/local-executor/", editor.executorBase());
+        for (String entry : new String[] {"codeEditor", "codeEditor/", "codeEditor/pwa", "codeEditor/pwa/", "#/codeEditor"}) {
+            equal("https://editor.example/sub/local-executor/",
+                    EditorAddress.parse("https://editor.example/sub/" + entry).executorBase());
+        }
+        equal("https://editor.example/local-executor/", EditorAddress.parse("https://editor.example/codeEditor").executorBase());
 
         // 路由和查询参数允许变化，域名、端口与页面路径必须保持一致。
         checkMatch(editor, true, "https://EDITOR.EXAMPLE:8443/App/index.html");
