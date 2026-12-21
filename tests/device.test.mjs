@@ -12,7 +12,7 @@ Object.defineProperty(globalThis, 'navigator', {value: {}, configurable: true});
 const source = readFileSync(new URL('../assets/device.js', import.meta.url), 'utf8');
 const installDevice = runInThisContext(`(() => { ${source}\nreturn installDevice })()`);
 const calls = [];
-installDevice(async (method, args) => { calls.push([method, args]); });
+installDevice(async (method, args) => { calls.push([method, args]); }, {});
 
 test('多个锁共享屏幕常亮，最后一个锁释放后才关闭', async () => {
     calls.length = 0;

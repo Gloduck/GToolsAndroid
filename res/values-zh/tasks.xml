@@ -1,0 +1,27 @@
+<resources>
+    <string name="task_channel">编辑器后台任务</string>
+    <string name="task_stop_all">停止保护和执行器</string>
+    <string name="task_cpu_unavailable">未能保持 CPU 唤醒</string>
+    <string name="task_starting">后台保护启动中</string>
+    <string name="task_unprotected">任务运行中 · 当前未保护</string>
+    <string name="task_manual_failed">手动保护未生效</string>
+    <string name="task_auto_idle">自动保护 AI 和执行器 · 当前空闲</string>
+    <string name="task_auto_off">自动保护已关闭</string>
+    <string name="task_ai_executor">正在保护 AI 和本地执行器</string>
+    <string name="task_executor">正在保护本地执行器</string>
+    <string name="task_ai">正在保护 AI 任务</string>
+    <string name="task_manual">已手动开启后台保护</string>
+    <string name="task_denied">系统未允许后台保护，请检查应用设置</string>
+    <string name="task_status">任务通知：%1$s\n系统后台限制：%2$s\n电池优化：%3$s</string>
+    <string name="task_restricted">已限制</string>
+    <string name="task_unrestricted">未限制</string>
+    <string name="task_exempt">已豁免</string>
+    <string name="task_open_settings">请在系统设置中打开本应用的详情</string>
+    <string name="task_notification_settings">通知设置</string>
+    <string name="task_app_info">应用详情</string>
+    <string name="task_help">后台任务中断时，可在应用详情中检查后台用电限制。\n\n自动保护在识别到 AI 任务或启动本地执行器时生效。若未识别到任务，可在切出前手动开启。\n\n保护期间保持 CPU 唤醒，耗电会增加。手动开启后请在用完时停止保护。停止保护不会取消 AI 请求。</string>
+    <string name="task_enable_manual">手动开启</string>
+    <string name="task_disable_auto">关闭自动保护</string>
+    <string name="task_enable_auto">开启自动保护</string>
+    <string name="task_stop_protection">停止保护</string>
+</resources>

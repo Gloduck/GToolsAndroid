@@ -1,5 +1,7 @@
 package cn.mxecy.gtools;
 
+import static cn.mxecy.gtools.AppLanguage.getString;
+
 import android.app.AlertDialog;
 import android.content.pm.PackageInfo;
 import android.graphics.Color;
@@ -56,32 +58,34 @@ final class RuntimeChecks {
 
         LinearLayout web = group(content, "WebView", true);
         if (provider == null) {
-            web.addView(label("未找到可用的 WebView，请在系统设置中启用组件。", 14, WARNING));
+            web.addView(label(getString(R.string.runtime_webview_missing), 14, WARNING));
         } else {
             web.addView(label(provider.versionName + "\n" + provider.packageName, 14, MUTED));
-            support(web, "文档启动脚本", scripts);
-            support(web, "原生消息通道", messages);
-            if (!canStart()) web.addView(label("缺少启动所需的接口，请更新 WebView 后重新打开应用。", 14, WARNING));
+            support(web, getString(R.string.runtime_start_script), scripts);
+            support(web, getString(R.string.runtime_native_messaging), messages);
+            if (!canStart()) {
+                web.addView(label(getString(R.string.runtime_webview_update), 14, WARNING));
+            }
         }
         LinearLayout capabilities = column();
         web.addView(capabilities);
         Button download = new Button(activity, null, android.R.attr.borderlessButtonStyle);
-        download.setText("下载 WebView · AndroidAPKsFree ↗");
+        download.setText(getString(R.string.runtime_download_webview));
         download.setTextColor(ACCENT);
         download.setAllCaps(false);
         download.setOnClickListener(v -> activity.openLink(DOWNLOAD));
         web.addView(download);
         if (provider == null || !Objects.equals(DOWNLOAD_PACKAGE, provider.packageName)) {
-            web.addView(label("下载页提供 " + DOWNLOAD_PACKAGE + "，无法直接覆盖其他组件。", 13, WARNING));
+            web.addView(label(getString(R.string.runtime_webview_package, DOWNLOAD_PACKAGE), 13, WARNING));
         } else {
-            web.addView(label("请先保存编辑内容，再按系统版本和架构选择安装包。", 13, MUTED));
+            web.addView(label(getString(R.string.runtime_download_hint), 13, MUTED));
         }
 
-        LinearLayout editor = bridge == null ? null : group(content, "应用适配", false);
-        AlertDialog dialog = new AlertDialog.Builder(activity).setTitle("运行时检测")
+        LinearLayout editor = bridge == null ? null : group(content, getString(R.string.runtime_app_features), false);
+        AlertDialog dialog = new AlertDialog.Builder(activity).setTitle(getString(R.string.runtime_checks))
                 .setView(scroll).setCancelable(canStart())
-                .setNegativeButton("关闭", (d, w) -> { if (!canStart()) activity.finish(); })
-                .setPositiveButton("重新检测", null).show();
+                .setNegativeButton(getString(R.string.action_close), (d, w) -> { if (!canStart()) activity.finish(); })
+                .setPositiveButton(getString(R.string.runtime_recheck), null).show();
         Button retry = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
         if (bridge == null) {
             retry.setOnClickListener(v -> {
@@ -94,14 +98,14 @@ final class RuntimeChecks {
             retry.setEnabled(false);
             capabilities.removeAllViews();
             editor.removeAllViews();
-            capabilities.addView(label("正在检测当前页面…", 14, MUTED));
+            capabilities.addView(label(getString(R.string.runtime_checking), 14, MUTED));
             bridge.checkRuntime(result -> {
                 if (!dialog.isShowing()) return;
                 retry.setEnabled(true);
                 capabilities.removeAllViews();
                 if (result == null) {
-                    capabilities.addView(label("未取得页面结果，请在加载完成后重新检测。", 14, WARNING));
-                    editor.addView(label("未取得页面结果", 14, MUTED));
+                    capabilities.addView(label(getString(R.string.runtime_no_result_retry), 14, WARNING));
+                    editor.addView(label(getString(R.string.runtime_no_result), 14, MUTED));
                     return;
                 }
                 showWebFeatures(capabilities, result.optJSONObject("web"));
@@ -113,41 +117,44 @@ final class RuntimeChecks {
     }
 
     private void showWebFeatures(LinearLayout parent, JSONObject web) {
-        row(parent, "当前页面", web.optBoolean("secure") ? "安全上下文" : "非安全上下文",
-                web.optBoolean("secure") ? ACCENT : WARNING);
+        boolean secure = web.optBoolean("secure");
+        row(parent, getString(R.string.runtime_current_page),
+                getString(secure ? R.string.runtime_secure : R.string.runtime_insecure), secure ? ACCENT : WARNING);
+        String opfs = getString(R.string.runtime_opfs);
         switch (web.optString("opfs")) {
             case "available":
-                row(parent, "浏览器文件夹 OPFS", "可打开", ACCENT);
+                row(parent, opfs, getString(R.string.runtime_opfs_available), ACCENT);
                 break;
             case "missing":
-                row(parent, "浏览器文件夹 OPFS", "不支持", WARNING);
-                parent.addView(label("当前内核缺少 getDirectory 接口，请更新 WebView。", 13, WARNING));
+                row(parent, opfs, getString(R.string.runtime_unsupported), WARNING);
+                parent.addView(label(getString(R.string.runtime_opfs_update), 13, WARNING));
                 break;
             case "insecure":
-                row(parent, "浏览器文件夹 OPFS", "需要安全上下文", WARNING);
+                row(parent, opfs, getString(R.string.runtime_opfs_insecure), WARNING);
                 break;
             default:
-                row(parent, "浏览器文件夹 OPFS", "打开失败", WARNING);
+                row(parent, opfs, getString(R.string.runtime_opfs_failed), WARNING);
                 parent.addView(label(web.optString("error"), 13, WARNING));
         }
-        support(parent, "持久存储申请", web.optBoolean("persist"));
-        row(parent, "站点存储", !web.has("persisted") ? "无法查询"
-                : web.optBoolean("persisted") ? "已持久化" : "未持久化", MUTED);
-        support(parent, "本地数据库 IndexedDB", web.optBoolean("indexedDB"));
-        support(parent, "脚本线程 Worker", web.optBoolean("worker"));
-        support(parent, "流式响应", web.optBoolean("stream"));
+        support(parent, getString(R.string.runtime_persist_request), web.optBoolean("persist"));
+        int storage = !web.has("persisted") ? R.string.runtime_unknown
+                : web.optBoolean("persisted") ? R.string.runtime_persisted : R.string.runtime_not_persisted;
+        row(parent, getString(R.string.runtime_site_storage), getString(storage), MUTED);
+        support(parent, getString(R.string.runtime_indexed_db), web.optBoolean("indexedDB"));
+        support(parent, getString(R.string.runtime_worker), web.optBoolean("worker"));
+        support(parent, getString(R.string.runtime_stream), web.optBoolean("stream"));
         support(parent, "WebSocket", web.optBoolean("socket"));
-        support(parent, "跨窗口通信", web.optBoolean("broadcast"));
-        support(parent, "Web Crypto 摘要", web.optBoolean("digest"));
+        support(parent, getString(R.string.runtime_broadcast), web.optBoolean("broadcast"));
+        support(parent, getString(R.string.runtime_digest), web.optBoolean("digest"));
         support(parent, "Service Worker", web.optBoolean("serviceWorker"));
     }
 
     private void showEditorFeatures(LinearLayout parent, JSONObject editor) {
-        support(parent, "选择本地目录", editor.optBoolean("folder"));
-        support(parent, "文件另存为", editor.optBoolean("save"));
-        support(parent, "预览截图共享", editor.optBoolean("preview"));
-        support(parent, "写入剪贴板", editor.optBoolean("clipboard"));
-        support(parent, "屏幕常亮", editor.optBoolean("wake"));
+        support(parent, getString(R.string.runtime_choose_folder), editor.optBoolean("folder"));
+        support(parent, getString(R.string.runtime_save_as), editor.optBoolean("save"));
+        support(parent, getString(R.string.runtime_share_preview), editor.optBoolean("preview"));
+        support(parent, getString(R.string.runtime_clipboard), editor.optBoolean("clipboard"));
+        support(parent, getString(R.string.runtime_keep_awake), editor.optBoolean("wake"));
     }
 
     private LinearLayout group(LinearLayout parent, String name, boolean expanded) {
@@ -177,14 +184,17 @@ final class RuntimeChecks {
     }
 
     private void support(LinearLayout parent, String name, boolean supported) {
-        row(parent, name, supported ? "支持" : "不支持", supported ? ACCENT : WARNING);
+        row(parent, name, getString(supported ? R.string.runtime_supported : R.string.runtime_unsupported),
+                supported ? ACCENT : WARNING);
     }
 
     private void row(LinearLayout parent, String name, String value, int color) {
         LinearLayout line = new LinearLayout(activity);
         line.setGravity(Gravity.CENTER_VERTICAL);
         line.addView(label(name, 14, Color.WHITE), new LinearLayout.LayoutParams(0, -2, 1));
-        line.addView(label(value, 14, color));
+        TextView status = label(value, 14, color);
+        status.setPadding(activity.dp(8), status.getPaddingTop(), 0, status.getPaddingBottom());
+        line.addView(status);
         parent.addView(line);
     }
 

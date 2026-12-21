@@ -18,6 +18,21 @@ final class BrowserCookies {
     private static final Pattern VALUE = Pattern.compile("[\\x21\\x23-\\x2B\\x2D-\\x3A\\x3C-\\x5B\\x5D-\\x7E]*");
     private static final DateTimeFormatter DATE = DateTimeFormatter.RFC_1123_DATE_TIME;
 
+    // 校验只报告原因，由调用端按当前语言提供提示。
+    enum Reason {
+        AMBIGUOUS, INVALID_FLAG, INVALID_VALUE, INVALID_NAME, INVALID_DOMAIN, INVALID_PATH,
+        HTTP_ONLY_REQUIRED, HTTPS_REQUIRED, INVALID_SAME_SITE, SECURE_REQUIRED, INVALID_EXPIRY
+    }
+
+    static final class InvalidCookie extends IllegalArgumentException {
+        final Reason reason;
+
+        InvalidCookie(Reason reason) {
+            super(reason.name());
+            this.reason = reason;
+        }
+    }
+
     static final class Cookie {
         final String name;
         final String domain;
@@ -111,7 +126,7 @@ final class BrowserCookies {
         for (Cookie entry : entries) {
             if (!Objects.equals(name, entry.name) || domain != null && !Objects.equals(domain, entry.domain)
                     || path != null && !Objects.equals(path, entry.path)) continue;
-            if (result != null) throw new IllegalArgumentException("存在同名 Cookie，请指定 domain 和 path");
+            if (result != null) throw new InvalidCookie(Reason.AMBIGUOUS);
             result = entry;
         }
         return result;
@@ -119,28 +134,28 @@ final class BrowserCookies {
 
     private static boolean flag(Object value, boolean fallback) {
         if (value == null) return fallback;
-        if (!(value instanceof Boolean)) throw new IllegalArgumentException("Cookie 标志须为布尔值");
+        if (!(value instanceof Boolean)) throw new InvalidCookie(Reason.INVALID_FLAG);
         return (Boolean) value;
     }
 
     Cookie target(Function<String, Object> args, boolean set) {
         Object value = args.apply("value");
         if (set && (!(value instanceof String) || !VALUE.matcher((String) value).matches())) {
-            throw new IllegalArgumentException("Cookie 值格式无效");
+            throw new InvalidCookie(Reason.INVALID_VALUE);
         }
         String name = (String) args.apply("name");
-        if (name == null || !NAME.matcher(name).matches()) throw new IllegalArgumentException("Cookie 名称无效");
+        if (name == null || !NAME.matcher(name).matches()) throw new InvalidCookie(Reason.INVALID_NAME);
         String domain = (String) args.apply("domain");
         String path = (String) args.apply("path");
         if (domain != null) {
             domain = domain.toLowerCase(Locale.ROOT);
             if (!Objects.equals(host, domain) && !Objects.equals("." + host, domain)) {
-                throw new IllegalArgumentException("Cookie 域名必须是当前网页主机");
+                throw new InvalidCookie(Reason.INVALID_DOMAIN);
             }
         }
         // Chromium 会忽略超过 1024 字节的 Path 并使用默认路径。
         if (path != null && (path.length() > 1024 || !matchesPath(path) || !path.matches("[\\x21-\\x3A\\x3C-\\x7E]+"))) {
-            throw new IllegalArgumentException("Cookie 路径必须匹配当前网页");
+            throw new InvalidCookie(Reason.INVALID_PATH);
         }
         if (!set) return find(name, domain, path);
         // Chromium 会将 IP 地址和 localhost 的 Domain 规范化为仅主机。
@@ -150,20 +165,20 @@ final class BrowserCookies {
         boolean secure = flag(args.apply("secure"), https || old != null && old.secure);
         boolean protectedCookie = old != null && old.httpOnly;
         boolean httpOnly = flag(args.apply("http_only"), protectedCookie);
-        if (protectedCookie && !httpOnly) throw new IllegalArgumentException("不能取消 HttpOnly");
-        if (secure && !https) throw new IllegalArgumentException("Secure 需要 HTTPS 网页");
+        if (protectedCookie && !httpOnly) throw new InvalidCookie(Reason.HTTP_ONLY_REQUIRED);
+        if (secure && !https) throw new InvalidCookie(Reason.HTTPS_REQUIRED);
         String sameSite = (String) args.apply("same_site");
         if (sameSite == null) sameSite = old != null && old.sameSite != null ? old.sameSite : "Lax";
         if (!Objects.equals("Strict", sameSite) && !Objects.equals("Lax", sameSite) && !Objects.equals("None", sameSite)) {
-            throw new IllegalArgumentException("SameSite 须为 Strict、Lax 或 None");
+            throw new InvalidCookie(Reason.INVALID_SAME_SITE);
         }
-        if (Objects.equals("None", sameSite) && !secure) throw new IllegalArgumentException("SameSite=None 需要 Secure");
+        if (Objects.equals("None", sameSite) && !secure) throw new InvalidCookie(Reason.SECURE_REQUIRED);
         Number time = (Number) args.apply("expires");
         Long expires = old == null ? null : old.expires;
         if (time != null) {
             expires = time.longValue();
             if (expires != time.doubleValue() || expires <= Instant.now().getEpochSecond() || expires > 253402300799L) {
-                throw new IllegalArgumentException("expires 须为未来的 Unix 秒数");
+                throw new InvalidCookie(Reason.INVALID_EXPIRY);
             }
         }
         return new Cookie(name, domain, path, secure, httpOnly, sameSite, expires);

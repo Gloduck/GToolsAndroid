@@ -26,7 +26,7 @@ function setup(fail, environment = {}) {
     }};
     runInNewContext(source, {
         window, navigator: {serviceWorker},
-        caches, location: {href: 'https://editor.example/app'}, guard: 'test',
+        caches, location: {href: 'https://editor.example/app'}, guard: 'test', messages: {},
         installDevice() {}, installFiles() {}, installCapture() {},
         installRequests() {}, installConsole() {}, installPairing() {}, installTasks() {},
         ...environment,

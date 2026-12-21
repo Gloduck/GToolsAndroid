@@ -1,11 +1,11 @@
 // 仅注入 APK 的编辑器主页面。跨桥只传原生端签发的句柄和分块数据。
-function installFiles(call) {
+function installFiles(call, messages) {
     const chunkSize = 144 * 1024;
     const encoder = new TextEncoder();
 
     function checkName(name) {
         if (typeof name !== 'string' || !name || name === '.' || name === '..' || /[\\/\0]/.test(name)) {
-            throw new TypeError('无效的文件名');
+            throw new TypeError(messages.bridge_invalid_filename);
         }
         return name;
     }
@@ -112,7 +112,7 @@ function installFiles(call) {
         if (typeof chunk === 'string') return encoder.encode(chunk);
         if (ArrayBuffer.isView(chunk)) return new Uint8Array(chunk.buffer, chunk.byteOffset, chunk.byteLength);
         if (chunk instanceof ArrayBuffer) return new Uint8Array(chunk);
-        throw new TypeError('不支持的文件内容');
+        throw new TypeError(messages.bridge_invalid_contents);
     }
 
     async function writeChunk(streamId, chunk) {
@@ -248,7 +248,7 @@ function installFiles(call) {
 
     async function pick(mode, {multiple = false, suggestedName = ''} = {}) {
         const entries = await call('fs.pick', {mode, multiple, suggestedName});
-        if (!entries.length) throw new DOMException('已取消选择', 'AbortError');
+        if (!entries.length) throw new DOMException(messages.files_selection_canceled, 'AbortError');
         return entries.map(entry => handle(entry));
     }
 

@@ -1,5 +1,7 @@
 package cn.mxecy.gtools;
 
+import static cn.mxecy.gtools.AppLanguage.getString;
+
 import dalvik.system.InMemoryDexClassLoader;
 import dev.executor.core.ShellRuntime;
 
@@ -58,13 +60,13 @@ final class ExecutorEngine implements Closeable {
             url = info.getString("url");
             token = info.getString("token");
             if (!url.matches("http://127\\.0\\.0\\.1:[1-9][0-9]{0,4}") || !token.matches("[a-zA-Z0-9_-]{32,128}")) {
-                throw new IOException("执行器返回了无效的连接信息");
+                throw new IOException(getString(R.string.executor_invalid_connection));
             }
         }
     }
 
     private void checkRunning() throws IOException {
-        if (stopped) throw new IOException("已停止");
+        if (stopped) throw new IOException(getString(R.string.executor_stopped));
     }
 
     private byte[] read(String url, int max) throws IOException {
@@ -79,13 +81,13 @@ final class ExecutorEngine implements Closeable {
             http.setRequestProperty("Cache-Control", "no-cache");
             checkRunning();
             int code = http.getResponseCode();
-            if (code != 200) throw new IOException("下载执行器失败，HTTP " + code);
+            if (code != 200) throw new IOException(getString(R.string.executor_download_failed, code));
             try (InputStream input = http.getInputStream(); ByteArrayOutputStream data = new ByteArrayOutputStream()) {
                 byte[] buffer = new byte[8192];
                 int count;
                 while ((count = input.read(buffer)) != -1) {
                     checkRunning();
-                    if (data.size() + count > max) throw new IOException("执行器文件过大");
+                    if (data.size() + count > max) throw new IOException(getString(R.string.executor_file_too_large));
                     data.write(buffer, 0, count);
                 }
                 return data.toByteArray();
@@ -106,13 +108,13 @@ final class ExecutorEngine implements Closeable {
         }
         if (!checksum.equalsIgnoreCase(sum + "  executor.dex") || dex.length < 112 ||
                 dex[0] != 'd' || dex[1] != 'e' || dex[2] != 'x' || dex[3] != '\n') {
-            throw new IOException("执行器文件或 SHA-256 无效，请检查站点发布目录");
+            throw new IOException(getString(R.string.executor_file_invalid));
         }
         return dex;
     }
 
     Connection start() throws Exception {
-        if (!directory.isDirectory() || !directory.canRead()) throw new IOException("无法访问工作目录，请检查路径和文件权限");
+        if (!directory.isDirectory() || !directory.canRead()) throw new IOException(getString(R.string.executor_check_directory));
         // 用内存加载替代终端脚本依赖的 curl/wget 和磁盘上可写的 DEX。
         byte[] dex = download();
         checkRunning();
@@ -163,11 +165,11 @@ final class ExecutorEngine implements Closeable {
             try {
                 probe = new ProcessBuilder("su", "-c", "id -u").start();
             } catch (IOException e) {
-                throw new IOException("没有找到可用的 Root 管理器");
+                throw new IOException(getString(R.string.executor_no_root_manager));
             }
             try {
                 if (!probe.waitFor(35, TimeUnit.SECONDS) || probe.exitValue() != 0 ||
-                        probe.getInputStream().read() != '0') throw new IOException("未获得 Root 授权");
+                        probe.getInputStream().read() != '0') throw new IOException(getString(R.string.executor_root_denied));
             } finally {
                 probe.destroy();
             }
@@ -176,7 +178,7 @@ final class ExecutorEngine implements Closeable {
         @Override public String runtime() { return delegate.runtime(); }
         @Override public String platform() { return delegate.platform(); }
         @Override public java.lang.Process start(String command, File cwd) throws IOException {
-            if (stopped) throw new IOException("会话已关闭");
+            if (stopped) throw new IOException(getString(R.string.executor_session_closed));
             String script = "cd " + quote(cwd.getPath()) + " || exit 1\n" + command;
             return delegate.start("exec su -c " + quote(script), cwd);
         }

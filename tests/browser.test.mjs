@@ -14,7 +14,7 @@ function setup() {
     const events = [];
     window.addEventListener('gtools-browser-change', () => events.push(typeof window.gtoolsBrowser));
     runInNewContext(source, {
-        window, navigator, Event, DOMException, guard: 'test', document: {addEventListener() {}},
+        window, navigator, Event, DOMException, guard: 'test', messages: {}, document: {addEventListener() {}},
         installDevice() {}, installFiles() {}, installCapture() {}, installConsole() {},
         installRequests() {}, installPairing() {},
     });
@@ -102,4 +102,23 @@ test('网页工具通过同一连接列举已有页、后台新建和显示网�
     assert.deepEqual(calls[3].args, {action: 'show', tab_id: 'new'});
     reply(calls[3]);
     await shown;
+});
+
+test('应用切换语言后，已连接的浏览器会话保留并使用新提示', async () => {
+    const {window, calls, reply, events} = setup();
+    const connected = window.gtoolsBrowserConnect(true);
+    reply(calls[0]);
+    await connected;
+    const session = window.gtoolsBrowser;
+    const message = 'Browser Assistant disconnected';
+    window.dispatchEvent(Object.assign(new Event('gtools-app-language'), {
+        detail: {bridge_browser_disconnected: message},
+    }));
+    assert.equal(window.gtoolsBrowser, session);
+    assert.deepEqual(events, ['function']);
+    const list = session('list');
+    reply(calls[1], [{tab_id: 'existing'}]);
+    assert.equal((await list)[0].tab_id, 'existing');
+    session.disconnectExtension();
+    await assert.rejects(session('list'), {name: 'InvalidStateError', message});
 });

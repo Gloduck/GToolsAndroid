@@ -148,7 +148,7 @@ class IDBObjectStore {
 
 globalThis.IDBObjectStore = IDBObjectStore;
 let dispatch;
-installFiles((...args) => dispatch(...args));
+installFiles((...args) => dispatch(...args), {});
 
 test('最近工作区经过结构化克隆后仍可打开，同一目录只保留一条记录', async () => {
     const {file} = nativeFiles();

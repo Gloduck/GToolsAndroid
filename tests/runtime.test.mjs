@@ -15,7 +15,7 @@ function setup(storage, overrides = {}) {
         port.onmessage({data: JSON.stringify({id, value: true})});
     }};
     const page = {
-        GToolsEditor: port, isSecureContext: true, navigator: {storage}, guard: 'test',
+        GToolsEditor: port, isSecureContext: true, navigator: {storage}, guard: 'test', messages: {},
         addEventListener(name, listener) { events[name] = listener; },
         document: {addEventListener() {}},
         installDevice() {}, installFiles() {}, installCapture() {},

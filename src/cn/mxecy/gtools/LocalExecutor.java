@@ -1,5 +1,7 @@
 package cn.mxecy.gtools;
 
+import static cn.mxecy.gtools.AppLanguage.getString;
+
 import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
@@ -40,10 +42,10 @@ final class LocalExecutor {
     private ExecutorEngine engine;
     private WebView page;
     private String url;
-    private String mode;
+    private int mode;
     private String directory;
     private boolean paired;
-    private final Runnable timeout = () -> fail("启动或连接超时，请检查网页版本和网络");
+    private final Runnable timeout = () -> fail(getString(R.string.executor_timeout));
 
     LocalExecutor(MainActivity activity) {
         this.activity = activity;
@@ -52,8 +54,10 @@ final class LocalExecutor {
     }
 
     String summary() {
-        if (engine == null) return "未启动 · 普通 / Root";
-        return mode + (paired ? " · 已连接" : url == null ? " · 正在启动" : " · 正在连接");
+        if (engine == null) return getString(R.string.executor_off);
+        int status = paired ? R.string.executor_connected
+                : url == null ? R.string.executor_starting : R.string.executor_connecting;
+        return getString(mode) + " · " + getString(status);
     }
 
     private void notifyUser(String text) {
@@ -87,9 +91,9 @@ final class LocalExecutor {
         logs.setTypeface(Typeface.MONOSPACE);
         int pad = activity.dp(20);
         logs.setPadding(pad, 0, pad, pad);
-        AlertDialog dialog = new AlertDialog.Builder(activity).setTitle("本地执行器")
-                .setView(scrollable(logs)).setPositiveButton("关闭", null)
-                .setNegativeButton("停止执行器", (d, w) -> {
+        AlertDialog dialog = new AlertDialog.Builder(activity).setTitle(getString(R.string.local_executor))
+                .setView(scrollable(logs)).setPositiveButton(getString(R.string.action_close), null)
+                .setNegativeButton(getString(R.string.executor_stop), (d, w) -> {
                     if (engine == selected) stop(true);
                 }).show();
         Runnable update = new Runnable() {
@@ -99,7 +103,7 @@ final class LocalExecutor {
                     return;
                 }
                 String text = summary() + "\n" + (url == null ? "" : url + "\n") + directory
-                        + "\n\n运行日志\n\n" + selected.logs();
+                        + "\n\n" + getString(R.string.executor_log) + "\n\n" + selected.logs();
                 if (!text.contentEquals(logs.getText())) logs.setText(text);
                 main.postDelayed(this, 1000);
             }
@@ -120,22 +124,21 @@ final class LocalExecutor {
             panel.setOrientation(LinearLayout.VERTICAL);
             int pad = activity.dp(20);
             panel.setPadding(pad, pad / 2, pad, 0);
-            panel.addView(message("执行器来源\n" + address.executorBase()
-                    + "\n\n站点代码可读写应用数据和已授权文件。命令沿用网页审批设置，包括自动批准。"));
-            panel.addView(message("工作目录（本机绝对路径）"));
+            panel.addView(message(getString(R.string.executor_source, address.executorBase())));
+            panel.addView(message(getString(R.string.executor_directory)));
             panel.addView(directoryInput());
-            root.setText("本次使用 Root");
+            root.setText(getString(R.string.executor_root_choice));
             panel.addView(root);
-            TextView warning = message("此站点的命令将以 Root 权限运行，可修改系统和其他应用的数据。");
+            TextView warning = message(getString(R.string.executor_root_warning));
             warning.setVisibility(View.GONE);
             panel.addView(warning);
             boolean storage = Build.VERSION.SDK_INT >= 30;
             TextView permission = message("");
             if (storage) panel.addView(permission);
-            AlertDialog.Builder builder = new AlertDialog.Builder(activity).setTitle("本地执行器")
-                    .setView(scrollable(panel)).setNegativeButton("取消", null)
-                    .setPositiveButton("启动并连接", null);
-            if (storage) builder.setNeutralButton("文件权限", null);
+            AlertDialog.Builder builder = new AlertDialog.Builder(activity).setTitle(getString(R.string.local_executor))
+                    .setView(scrollable(panel)).setNegativeButton(getString(R.string.action_cancel), null)
+                    .setPositiveButton(getString(R.string.executor_launch), null);
+            if (storage) builder.setNeutralButton(getString(R.string.executor_permissions), null);
             dialog = builder.show();
             dialog.setOnDismissListener(ignored -> io.shutdownNow());
             // 在弹窗显示后注册点击事件，去系统设置或校验失败时不关闭弹窗。
@@ -143,7 +146,7 @@ final class LocalExecutor {
             launch = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
             root.setOnCheckedChangeListener((button, checked) -> {
                 warning.setVisibility(checked ? View.VISIBLE : View.GONE);
-                launch.setText(checked ? "以 Root 启动" : "启动并连接");
+                launch.setText(checked ? getString(R.string.executor_launch_root) : getString(R.string.executor_launch));
             });
             launch.setOnClickListener(button -> prepare(view, address));
         }
@@ -154,7 +157,7 @@ final class LocalExecutor {
             path.setText(directory);
             path.setSelectAllOnFocus(true);
             Button browse = new Button(activity);
-            browse.setText("选择");
+            browse.setText(getString(R.string.executor_browse));
             browse.setOnClickListener(button -> new DirectoryPicker(path, io).show());
             LinearLayout input = new LinearLayout(activity);
             input.setGravity(Gravity.CENTER_VERTICAL);
@@ -164,9 +167,8 @@ final class LocalExecutor {
         }
 
         private void bindPermission(TextView permission) {
-            Runnable update = () -> permission.setText("所有文件访问权限"
-                    + (Environment.isExternalStorageManager() ? "已开启" : "未开启")
-                    + "。仅直接访问共享存储路径时可能需要，应用内目录无需开启。");
+            Runnable update = () -> permission.setText(getString(R.string.executor_access_hint,
+                    getString(Environment.isExternalStorageManager() ? R.string.status_on : R.string.status_disabled)));
             update.run();
             permission.getViewTreeObserver().addOnWindowFocusChangeListener(focused -> {
                 if (focused) update.run();
@@ -176,9 +178,21 @@ final class LocalExecutor {
                     activity.startActivity(new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
                             Uri.parse("package:" + activity.getPackageName())));
                 } catch (ActivityNotFoundException | SecurityException e) {
-                    notifyUser("请在系统设置的特殊应用权限中管理所有文件访问权限");
+                    notifyUser(getString(R.string.executor_access_settings));
                 }
             });
+        }
+
+        private String directoryError(Exception error) {
+            if (error instanceof WorkingDirectories.DirectoryError) {
+                switch (((WorkingDirectories.DirectoryError) error).problem) {
+                    case ABSOLUTE_PATH_REQUIRED: return getString(R.string.directory_absolute_path);
+                    case UNAVAILABLE: return getString(R.string.directory_not_found);
+                    case ACCESS_DENIED: return getString(R.string.directory_access_denied);
+                    case CREATE_FAILED: return getString(R.string.directory_creation_failed);
+                }
+            }
+            return getString(R.string.executor_directory_inaccessible);
         }
 
         private void prepare(WebView view, EditorAddress address) {
@@ -196,7 +210,7 @@ final class LocalExecutor {
                 } catch (IOException | SecurityException error) {
                     main.post(() -> {
                         if (!acceptResult(draft)) return;
-                        path.setError(error instanceof IOException ? error.getMessage() : "无法访问工作目录");
+                        path.setError(directoryError(error));
                         path.requestFocus();
                     });
                 }
@@ -233,12 +247,12 @@ final class LocalExecutor {
             panel.setPadding(pad, 0, pad, 0);
             LinearLayout shortcuts = new LinearLayout(activity);
             Button projects = new Button(activity);
-            projects.setText("应用项目");
+            projects.setText(getString(R.string.executor_projects));
             projects.setOnClickListener(v -> load(directories.projects));
             Button shared = new Button(activity);
-            shared.setText("共享存储");
+            shared.setText(getString(R.string.executor_shared));
             shared.setOnClickListener(v -> load(Environment.getExternalStorageDirectory()));
-            up.setText("上级");
+            up.setText(getString(R.string.executor_up));
             for (Button button : new Button[]{projects, shared, up}) {
                 shortcuts.addView(button, new LinearLayout.LayoutParams(0, -2, 1));
             }
@@ -249,9 +263,9 @@ final class LocalExecutor {
             panel.addView(hint);
             panel.addView(list);
             list.setEmptyView(hint);
-            dialog = new AlertDialog.Builder(activity).setTitle("选择工作目录")
-                    .setView(panel).setNegativeButton("取消", null)
-                    .setPositiveButton("选择当前目录", null).show();
+            dialog = new AlertDialog.Builder(activity).setTitle(getString(R.string.executor_pick_directory))
+                    .setView(panel).setNegativeButton(getString(R.string.action_cancel), null)
+                    .setPositiveButton(getString(R.string.executor_use_directory), null).show();
             load(null);
         }
 
@@ -261,7 +275,7 @@ final class LocalExecutor {
             up.setEnabled(false);
             list.setAdapter(null);
             location.setText(target == null ? draft : target.getAbsolutePath());
-            hint.setText("正在读取目录…");
+            hint.setText(getString(R.string.executor_reading_directory));
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(false);
             io.execute(() -> {
                 File folder = target == null ? directories.initial(draft) : target;
@@ -283,10 +297,10 @@ final class LocalExecutor {
             up.setEnabled(folder.getParentFile() != null);
             up.setOnClickListener(v -> load(folder.getParentFile()));
             if (names == null) {
-                hint.setText("无法打开目录，请返回检查路径和文件权限");
+                hint.setText(getString(R.string.executor_directory_failed));
                 return;
             }
-            hint.setText("当前目录没有子目录");
+            hint.setText(getString(R.string.executor_no_folders));
             list.setAdapter(new ArrayAdapter<>(activity, android.R.layout.simple_list_item_1, names));
             list.setOnItemClickListener((parent, view, index, id) -> load(new File(folder, names[index])));
             Button select = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
@@ -303,13 +317,13 @@ final class LocalExecutor {
     private void start(WebView view, EditorAddress address, boolean root, File working) {
         if (engine != null || !activity.resumed() || !view.isAttachedToWindow() || !address.matches(view.getUrl())) return;
         directory = working.getAbsolutePath();
-        mode = root ? "Root" : "普通";
+        mode = root ? R.string.executor_root_mode : R.string.executor_standard_mode;
         page = view;
         ExecutorEngine selected = new ExecutorEngine(address, working, root);
         engine = selected;
         activity.tasks.executor(true);
         main.postDelayed(timeout, 90000);
-        notifyUser("正在启动" + mode + "执行器…");
+        notifyUser(getString(R.string.executor_launching, getString(mode)));
         new Thread(() -> {
             try {
                 ExecutorEngine.Connection connection = selected.start();
@@ -317,8 +331,8 @@ final class LocalExecutor {
             } catch (Exception | LinkageError error) {
                 main.post(() -> {
                     if (engine != selected) return;
-                    fail(error instanceof IOException ? "启动失败，请检查网络、站点和目录权限。\n" + error.getMessage()
-                            : "执行器与当前版本不兼容或监听失败");
+                    fail(error instanceof IOException ? getString(R.string.executor_start_error, error.getMessage())
+                            : getString(R.string.executor_incompatible));
                 });
             }
         }, "editor-start").start();
@@ -344,11 +358,11 @@ final class LocalExecutor {
             case "connected":
                 paired = true;
                 main.removeCallbacks(timeout);
-                notifyUser(mode + "执行器已连接");
+                notifyUser(getString(R.string.executor_ready, getString(mode)));
                 break;
             case "disconnected": stop(false); break;
-            case "occupied": fail("请先关闭网页执行器面板或断开原连接"); break;
-            case "failed": fail("连接失败，请核对编辑器版本，查看调试工具中的请求"); break;
+            case "occupied": fail(getString(R.string.executor_busy)); break;
+            case "failed": fail(getString(R.string.executor_connect_failed)); break;
         }
     }
 

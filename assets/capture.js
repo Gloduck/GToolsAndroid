@@ -1,11 +1,11 @@
 // 只适配编辑器的预览共享流程，不向网页提供整机录屏。
-function installCapture(call) {
+function installCapture(call, messages) {
     // 由页面通过 CropTarget 传入实际预览，布局、类名和同页其他 iframe 不参与定位。
     const isPreview = frame => frame?.ownerDocument === document && frame.isConnected && frame.matches('iframe[sandbox]');
     const targets = new WeakMap();
     const sessions = new WeakMap();
     const markerOffset = 9;
-    const denied = () => new DOMException('请先显示并共享当前预览', 'NotAllowedError');
+    const denied = () => new DOMException(messages.bridge_preview_required, 'NotAllowedError');
     const unreadable = reason => new DOMException(reason, 'NotReadableError');
     const media = navigator.mediaDevices || {};
     if (!navigator.mediaDevices) Object.defineProperty(navigator, 'mediaDevices', {value: media});
@@ -21,16 +21,16 @@ function installCapture(call) {
 
     function measure(frame) {
         if (!isPreview(frame)) throw denied();
-        if (document.hidden) throw unreadable('预览窗口切换中');
+        if (document.hidden) throw unreadable(messages.preview_changing_window);
         const bounds = frame.getBoundingClientRect();
         const {left, top, right, bottom, width, height} = bounds;
         const viewport = window.visualViewport;
         const x = viewport.offsetLeft, y = viewport.offsetTop;
         if (width < 2 || height < 2 || left < x || top < y ||
                 right > x + viewport.width + 0.5 || bottom > y + viewport.height + 0.5) {
-            throw unreadable('预览未完整显示，尺寸 ' + width + ' × ' + height);
+            throw unreadable(messages.bridge_preview_incomplete + ' ' + width + ' × ' + height);
         }
-        if (left < markerOffset + 1 || x) throw unreadable('预览左侧未留出校验区域');
+        if (left < markerOffset + 1 || x) throw unreadable(messages.bridge_marker_area_missing);
         // WebView 的 CSS 视口可能比实际窗口多几像素。按渲染比例向内取整，避免截到相邻内容。
         const scale = window.devicePixelRatio * viewport.scale;
         const pixels = {
@@ -48,12 +48,12 @@ function installCapture(call) {
         const {frame} = session;
         const {bounds, pixels} = measure(frame);
         if (Object.keys(expected).some(key => expected[key] !== pixels[key])) {
-            throw unreadable('取帧期间预览位置或尺寸发生变化');
+            throw unreadable(messages.bridge_preview_moved);
         }
         const {left, top, right, bottom} = bounds;
         for (const px of [left + 1, (left + right) / 2, right - 1]) {
             for (const py of [top + 1, (top + bottom) / 2, bottom - 1]) {
-                if (document.elementFromPoint(px, py) !== frame) throw unreadable('预览被遮挡');
+                if (document.elementFromPoint(px, py) !== frame) throw unreadable(messages.bridge_preview_covered);
             }
         }
     }
@@ -136,7 +136,7 @@ function installCapture(call) {
         const track = this.srcObject?.getVideoTracks?.()[0];
         const session = sessions.get(track);
         if (!session) return requestFrame.call(this, callback);
-        if (session.request) throw new DOMException('正在截图', 'InvalidStateError');
+        if (session.request) throw new DOMException(messages.bridge_capture_in_progress, 'InvalidStateError');
         const request = {};
         session.request = request;
         // 预览工具在静态视频超时后会读上一帧。新帧未到时必须阻止该回退。
@@ -163,7 +163,7 @@ function installCapture(call) {
             if (isPreview(session.frame) && error.name !== 'AbortError') {
                 // 单次取帧失败不代表用户停止了共享。保留 readyState=0，直到网页取消本次等待，
                 // 防止其静态画面回退逻辑把上次截图当成本次结果。
-                console.warn('预览截图未完成：' + error.message);
+                console.warn(messages.bridge_preview_failed + ': ' + error.message);
                 return;
             }
             session.request = null;

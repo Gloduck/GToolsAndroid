@@ -7,11 +7,11 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
-    <application android:allowBackup="false" android:label="GTools 编辑器"
+    <application android:allowBackup="false" android:label="@string/app_name" android:localeConfig="@xml/locales_config"
         android:theme="@android:style/Theme.Material.NoActionBar"
         android:icon="@drawable/editor" android:networkSecurityConfig="@xml/network_security">
         <activity android:name="cn.mxecy.gtools.MainActivity" android:exported="true" android:enableOnBackInvokedCallback="true"
-            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|uiMode"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|uiMode|locale|layoutDirection"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

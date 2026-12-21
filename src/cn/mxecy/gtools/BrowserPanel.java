@@ -22,6 +22,8 @@ import android.widget.TextView;
 
 import cn.mxecy.gtools.BrowserTabs.Tab;
 
+import static cn.mxecy.gtools.AppLanguage.getString;
+
 /** 浏览器操作仅显示在浏览器和设置侧栏内，编辑器保留完整的可用区域。 */
 final class BrowserPanel {
     private static final int MINT = 0xff79e1cc;
@@ -34,11 +36,13 @@ final class BrowserPanel {
     final FrameLayout toolbar;
     final LinearLayout welcome;
     private final LinearLayout nav;
-    private final TextView control;
-    private final TextView address;
-    private final TextView reload;
-    private final TextView counter;
+    private TextView control;
+    private TextView address;
+    private TextView reload;
+    private TextView counter;
+    private TextView shortcutTitle;
     private LinearLayout find;
+    private Runnable updateFindLabels;
     private TextView recent;
     private TextView total;
     private Dialog dialog;
@@ -51,42 +55,60 @@ final class BrowserPanel {
         toolbar.setBackgroundColor(0xff1a1d22);
         nav = row();
         toolbar.addView(nav);
-        TextView editor = button("编辑器", R.drawable.browser_code, browser::hide);
+        welcome = column();
+        welcome.setGravity(Gravity.CENTER);
+        welcome.setClickable(true);
+        welcome.setBackgroundColor(0xff1a1d22);
+        buildControls();
+    }
+
+    // 只更新浏览器控件，保留网页、播放状态和标签历史。
+    void languageChanged() {
+        nav.removeAllViews();
+        welcome.removeAllViews();
+        buildControls();
+        if (shortcutTitle != null) shortcutTitle.setText(getString(R.string.browser_title));
+        refresh();
+        if (updateFindLabels != null) updateFindLabels.run();
+        if (dialog instanceof Sheet && dialog.isShowing()) {
+            Runnable redraw = ((Sheet) dialog).redraw;
+            if (redraw != null) redraw.run();
+        }
+    }
+
+    private void buildControls() {
+        TextView editor = button(getString(R.string.editor_title), R.drawable.browser_code, browser::hide);
         editor.setTextSize(13);
         nav.addView(editor);
         LinearLayout pill = row();
         pill.setBackground(round(0xff343940, 24));
         control = text("AI", 14, MINT);
-        control.setContentDescription("AI 可操作此网页");
-        control.setTooltipText("可在编辑器的浏览器助手中断开连接");
+        control.setContentDescription(getString(R.string.browser_ai_access));
+        control.setTooltipText(getString(R.string.browser_ai_disconnect_hint));
         control.setTypeface(Typeface.DEFAULT_BOLD);
         control.setPadding(dp(12), 0, 0, 0);
         pill.addView(control);
-        address = button("搜索或输入地址", 0, this::address);
+        address = button(getString(R.string.browser_search_or_enter_url), 0, this::address);
         address.setGravity(Gravity.CENTER_VERTICAL);
         address.setTextDirection(View.TEXT_DIRECTION_LTR);
         address.setTextColor(WHITE);
         pill.addView(address, grow());
-        reload = icon(R.drawable.browser_refresh, "刷新", this::reload);
+        reload = icon(R.drawable.browser_refresh, getString(R.string.action_refresh), this::reload);
         pill.addView(reload, dp(42), -1);
         nav.addView(pill, new LinearLayout.LayoutParams(0, dp(40), 1));
         counter = countButton(() -> tabs(null));
         nav.addView(counter, dp(46), dp(46));
-        nav.addView(icon(R.drawable.browser_more, "更多", menu::open), dp(42), -1);
+        nav.addView(icon(R.drawable.browser_more, getString(R.string.browser_more), menu::open), dp(42), -1);
 
-        welcome = column();
-        welcome.setGravity(Gravity.CENTER);
-        welcome.setClickable(true);
-        welcome.setBackgroundColor(0xff1a1d22);
-        welcome.addView(text("GTools 浏览器", 24, WHITE));
-        TextView search = button("搜索或输入地址", R.drawable.browser_search, this::address);
+        welcome.addView(text(getString(R.string.browser_welcome), 24, WHITE));
+        TextView search = button(getString(R.string.browser_search_or_enter_url), R.drawable.browser_search, this::address);
         search.setBackground(round(0xff343940, 24));
         LinearLayout.LayoutParams field = new LinearLayout.LayoutParams(dp(260), dp(48));
         field.setMargins(0, dp(22), 0, dp(10));
         welcome.addView(search, field);
         LinearLayout links = row();
-        links.addView(button("书签", R.drawable.browser_star, () -> menu.entries(true)));
-        links.addView(button("历史记录", R.drawable.browser_history, () -> menu.entries(false)));
+        links.addView(button(getString(R.string.browser_bookmarks), R.drawable.browser_star, () -> menu.entries(true)));
+        links.addView(button(getString(R.string.browser_history), R.drawable.browser_history, () -> menu.entries(false)));
         welcome.addView(links);
     }
 
@@ -181,9 +203,9 @@ final class BrowserPanel {
         open.setPadding(dp(14), dp(12), 0, dp(12));
         open.addView(imageLabel(R.drawable.browser_globe));
         LinearLayout title = column();
-        TextView name = text("浏览器", 16, WHITE);
-        name.setTypeface(Typeface.DEFAULT_BOLD);
-        title.addView(name);
+        shortcutTitle = text(getString(R.string.browser_title), 16, WHITE);
+        shortcutTitle.setTypeface(Typeface.DEFAULT_BOLD);
+        title.addView(shortcutTitle);
         recent = text("", 12, 0xffb6d1cc);
         title.addView(recent);
         open.addView(title, grow());
@@ -208,22 +230,22 @@ final class BrowserPanel {
     void refresh() {
         String count = Integer.toString(browser.list().size());
         counter.setText(count);
-        counter.setContentDescription("标签页 " + count);
+        counter.setContentDescription(getString(R.string.browser_tab_count, count));
         if (total != null) {
             total.setText(count);
-            total.setContentDescription("标签页 " + count);
-            recent.setText(tab() == null ? "打开新标签页" : tab().title());
+            total.setContentDescription(counter.getContentDescription());
+            recent.setText(tab() == null ? getString(R.string.browser_open_new_tab) : tab().title());
         }
         if (!browser.visible()) return;
         String url = tab().url();
         boolean blank = url.isEmpty() && !tab().loading;
         welcome.setVisibility(blank ? View.VISIBLE : View.GONE);
         if (blank) welcome.bringToFront();
-        address.setText(url.isEmpty() ? "搜索或输入地址" : url);
+        address.setText(url.isEmpty() ? getString(R.string.browser_search_or_enter_url) : url);
         control.setVisibility(browser.shared(tab()) ? View.VISIBLE : View.GONE);
         reload.setCompoundDrawablesWithIntrinsicBounds(null, null,
                 image(tab().loading ? R.drawable.browser_close : R.drawable.browser_refresh, WHITE), null);
-        reload.setContentDescription(tab().loading ? "停止加载" : "刷新");
+        reload.setContentDescription(getString(tab().loading ? R.string.browser_stop_loading : R.string.action_refresh));
     }
 
     void layoutChanged() {
@@ -246,6 +268,7 @@ final class BrowserPanel {
 
     final class Sheet extends Dialog {
         final LinearLayout body = column();
+        Runnable redraw;
 
         Sheet() {
             super(activity, android.R.style.Theme_Material_Dialog_NoActionBar);
@@ -280,9 +303,15 @@ final class BrowserPanel {
             body.addView(header);
         }
 
+        void option(int label, int graphic, Runnable action) {
+            option(getString(label), graphic, action);
+        }
+
         void option(String name, int graphic, Runnable action) {
             TextView item = button(name, 0, () -> { dismiss(); action.run(); });
             item.setTextColor(WHITE);
+            item.setSingleLine(false);
+            item.setMaxLines(2);
             item.setGravity(Gravity.CENTER_VERTICAL);
             if (graphic != 0) {
                 item.setCompoundDrawablesWithIntrinsicBounds(image(graphic, MUTED), null, null, null);
@@ -303,15 +332,16 @@ final class BrowserPanel {
 
     private void tabs(Runnable drawer) {
         Sheet sheet = new Sheet();
+        sheet.redraw = () -> tabs(drawer);
         Runnable done = () -> {
             sheet.dismiss();
             if (drawer != null) drawer.run();
         };
-        sheet.title("标签页 · " + browser.list().size(), "＋ 新建", () -> {
+        sheet.title(getString(R.string.browser_tabs_heading, browser.list().size()), getString(R.string.browser_add_tab), () -> {
             done.run();
             browser.openManual(null);
         });
-        if (browser.list().isEmpty()) sheet.info("还没有打开网页");
+        if (browser.list().isEmpty()) sheet.info(getString(R.string.browser_no_tabs));
         for (Tab item : browser.list()) {
             LinearLayout row = row();
             boolean active = tab() == item;
@@ -325,16 +355,16 @@ final class BrowserPanel {
             LinearLayout label = column();
             String title = item.title();
             String url = item.url();
-            if (url.isEmpty()) url = "空白页";
+            if (url.isEmpty()) url = getString(R.string.browser_blank_page);
             label.addView(text(title, 15, WHITE));
-            label.addView(text(shared ? "AI 可操作 · " + url : url, 12, shared ? MINT : MUTED));
+            label.addView(text(shared ? getString(R.string.browser_ai_tab_summary, url) : url, 12, shared ? MINT : MUTED));
             page.addView(label, grow());
             clickable(page, () -> {
                 done.run();
                 browser.show(item);
             });
             row.addView(page, grow());
-            row.addView(icon(R.drawable.browser_close, "关闭" + title, () -> {
+            row.addView(icon(R.drawable.browser_close, getString(R.string.browser_close_tab, title), () -> {
                 sheet.dismiss();
                 browser.close(item);
                 if (browser.list().isEmpty()) done.run();
@@ -344,10 +374,11 @@ final class BrowserPanel {
             params.topMargin = dp(8);
             sheet.body.addView(row, params);
         }
-        sheet.body.addView(button("回到编辑器", 0, () -> { done.run(); browser.hide(); }));
+        sheet.body.addView(button(getString(R.string.browser_back_to_editor), 0, () -> { done.run(); browser.hide(); }));
         if (browser.list().size() > 1) {
-            sheet.option("关闭全部标签页", R.drawable.browser_close, () ->
-                    menu.confirm("关闭全部标签页？", "未保存的网页内容将丢失。", () -> {
+            sheet.option(R.string.browser_close_all_tabs, R.drawable.browser_close, () ->
+                    menu.confirm(getString(R.string.browser_close_all_tabs_confirm),
+                            getString(R.string.browser_unsaved_changes_lost), () -> {
                         done.run();
                         browser.closeAll();
                     }));
@@ -361,9 +392,11 @@ final class BrowserPanel {
         else tab().view.reload();
     }
 
-    void tool(LinearLayout row, Sheet sheet, String name, int icon, boolean enabled, Runnable click) {
-        TextView button = button(name, 0, () -> { sheet.dismiss(); click.run(); });
+    void tool(LinearLayout row, Sheet sheet, int label, int icon, boolean enabled, Runnable click) {
+        TextView button = button(getString(label), 0, () -> { sheet.dismiss(); click.run(); });
         button.setTextSize(13);
+        button.setSingleLine(false);
+        button.setMaxLines(2);
         button.setPadding(0, dp(8), 0, dp(8));
         button.setCompoundDrawablesWithIntrinsicBounds(null, image(icon, WHITE), null, null);
         button.setTextColor(WHITE);
@@ -385,8 +418,8 @@ final class BrowserPanel {
 
     private void address() {
         Sheet sheet = new Sheet();
-        sheet.title("搜索或输入地址", "取消", sheet::dismiss);
-        EditText input = input("搜索或输入地址", tab().url());
+        sheet.title(getString(R.string.browser_search_or_enter_url), getString(R.string.action_cancel), sheet::dismiss);
+        EditText input = input(getString(R.string.browser_search_or_enter_url), tab().url());
         input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
         input.setImeOptions(EditorInfo.IME_ACTION_GO);
         Runnable go = () -> {
@@ -394,7 +427,7 @@ final class BrowserPanel {
             if (value.isEmpty()) return;
             String url = menu.resolve(value);
             if (url == null) {
-                input.setError("请使用 HTTPS 地址或本机 HTTP 地址");
+                input.setError(getString(R.string.browser_url_required));
                 return;
             }
             sheet.dismiss();
@@ -403,10 +436,10 @@ final class BrowserPanel {
         input.setOnEditorActionListener((v, id, event) -> { go.run(); return true; });
         LinearLayout line = row();
         line.addView(input, grow());
-        line.addView(button("前往", 0, go));
+        line.addView(button(getString(R.string.browser_go), 0, go));
         sheet.body.addView(line);
-        sheet.option("书签", R.drawable.browser_star, () -> menu.entries(true));
-        sheet.option("历史记录", R.drawable.browser_history, () -> menu.entries(false));
+        sheet.option(R.string.browser_bookmarks, R.drawable.browser_star, () -> menu.entries(true));
+        sheet.option(R.string.browser_history, R.drawable.browser_history, () -> menu.entries(false));
         input.requestFocus();
         sheet.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE
                 | WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
@@ -422,6 +455,7 @@ final class BrowserPanel {
         activity.getSystemService(InputMethodManager.class).hideSoftInputFromWindow(find.getWindowToken(), 0);
         toolbar.removeView(find);
         find = null;
+        updateFindLabels = null;
         nav.setVisibility(View.VISIBLE);
     }
 
@@ -430,7 +464,7 @@ final class BrowserPanel {
         nav.setVisibility(View.GONE);
         find = row();
         toolbar.addView(find);
-        EditText query = input("在网页中查找", "");
+        EditText query = input("", "");
         query.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
         TextView match = text("", 12, MUTED);
         view.setFindListener((index, total, done) -> match.setText(total == 0 ? "0" : (index + 1) + "/" + total));
@@ -448,9 +482,19 @@ final class BrowserPanel {
         query.setOnEditorActionListener((v, id, event) -> { view.findNext(true); return true; });
         find.addView(query, grow());
         find.addView(match);
-        find.addView(icon(R.drawable.browser_back, "上一处", () -> view.findNext(false)));
-        find.addView(icon(R.drawable.browser_next, "下一处", () -> view.findNext(true)));
-        find.addView(icon(R.drawable.browser_close, "关闭查找", this::endFind));
+        TextView previous = icon(R.drawable.browser_back, "", () -> view.findNext(false));
+        TextView next = icon(R.drawable.browser_next, "", () -> view.findNext(true));
+        TextView close = icon(R.drawable.browser_close, "", this::endFind);
+        find.addView(previous);
+        find.addView(next);
+        find.addView(close);
+        updateFindLabels = () -> {
+            query.setHint(getString(R.string.browser_find_on_page));
+            previous.setContentDescription(getString(R.string.browser_previous_match));
+            next.setContentDescription(getString(R.string.browser_next_match));
+            close.setContentDescription(getString(R.string.browser_close_find));
+        };
+        updateFindLabels.run();
         query.requestFocus();
         query.post(() -> activity.getSystemService(InputMethodManager.class)
                 .showSoftInput(query, InputMethodManager.SHOW_IMPLICIT));

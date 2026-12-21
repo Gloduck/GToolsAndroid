@@ -48,24 +48,25 @@ public final class TaskService extends Service {
 
     @Override public void onCreate() {
         super.onCreate();
-        getSystemService(NotificationManager.class).createNotificationChannel(
-                new NotificationChannel(CHANNEL, "编辑器后台任务", NotificationManager.IMPORTANCE_LOW));
         lock = getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,
                 getPackageName() + ":EditorTask");
         lock.setReferenceCounted(false);
     }
 
     private Notification notification(String label) {
+        // 更新语言时同步通知渠道的显示名称。
+        getSystemService(NotificationManager.class).createNotificationChannel(
+                new NotificationChannel(CHANNEL, AppLanguage.getString(R.string.task_channel), NotificationManager.IMPORTANCE_LOW));
         Intent show = new Intent(this, MainActivity.class)
                 .setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         PendingIntent open = PendingIntent.getActivity(this, 0, show, PendingIntent.FLAG_IMMUTABLE);
         Intent stop = new Intent(this, TaskService.class).setAction(STOP).putExtra(SESSION, serving);
         PendingIntent cancel = PendingIntent.getService(this, serving, stop, PendingIntent.FLAG_IMMUTABLE);
         Notification.Builder builder = new Notification.Builder(this, CHANNEL)
-                .setSmallIcon(R.drawable.task).setContentTitle("GTools 编辑器")
+                .setSmallIcon(R.drawable.task).setContentTitle(AppLanguage.getString(R.string.app_name))
                 .setContentIntent(open).setContentText(label)
                 .setOngoing(true).setOnlyAlertOnce(true).setShowWhen(false)
-                .addAction(new Notification.Action.Builder(null, "停止保护和执行器", cancel).build());
+                .addAction(new Notification.Action.Builder(null, AppLanguage.getString(R.string.task_stop_all), cancel).build());
         if (Build.VERSION.SDK_INT >= 31) {
             builder.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE);
         }
@@ -88,7 +89,7 @@ public final class TaskService extends Service {
         try {
             startForeground(ID, notification(intent.getStringExtra(LABEL)));
             if (!lock.isHeld()) lock.acquire();
-            if (!lock.isHeld()) throw new IllegalStateException("未能保持 CPU 唤醒");
+            if (!lock.isHeld()) throw new IllegalStateException(AppLanguage.getString(R.string.task_cpu_unavailable));
         } catch (RuntimeException denied) {
             owner.clear();
             tasks.serviceStopped();

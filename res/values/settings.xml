@@ -1,6 +1,4 @@
 <resources>
-    <string name="shortcut_service">GTools 外接键盘快捷键</string>
-    <string name="shortcut_description">在 GTools 编辑器前台，将外接键盘的编辑快捷键优先交给网页。服务不读取屏幕内容，不保存或上传按键。关闭后仍可正常使用编辑器。</string>
     <style name="DrawerAnimation">
         <item name="android:windowEnterAnimation">@anim/drawer_in</item>
         <item name="android:windowExitAnimation">@anim/drawer_out</item>

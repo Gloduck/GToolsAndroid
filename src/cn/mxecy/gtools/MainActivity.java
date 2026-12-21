@@ -8,6 +8,7 @@ import android.content.ClipboardManager;
 import android.content.ContentResolver;
 import android.content.SharedPreferences;
 import android.content.Intent;
+import android.content.pm.ActivityInfo;
 import android.content.res.Configuration;
 import android.graphics.Bitmap;
 import android.graphics.Color;
@@ -44,6 +45,7 @@ import java.util.Objects;
 public final class MainActivity extends Activity {
     private EditorAddress address;
     private EditorSettings settings;
+    private final Configuration lastConfig = new Configuration();
     private RuntimeChecks runtime;
     private static final int ATTACHMENTS = 400;
     private FrameLayout layout;
@@ -106,6 +108,8 @@ public final class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
+        lastConfig.setTo(getResources().getConfiguration());
+        AppLanguage.refresh(this);
         layout = new FrameLayout(this);
         setContentView(layout);
         if (Build.VERSION.SDK_INT >= 30) {
@@ -167,7 +171,7 @@ public final class MainActivity extends Activity {
         if (editor != null && address.matches(editor.getUrl()) && !loadingFailed) {
             local.show(editor, address);
         } else {
-            Toast.makeText(this, "请先打开编辑器", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, AppLanguage.getString(R.string.editor_open_first), Toast.LENGTH_SHORT).show();
         }
     }
 
@@ -184,7 +188,7 @@ public final class MainActivity extends Activity {
             return;
         }
         bridge.clearOfflineCache(cleared -> {
-            if (!cleared) Toast.makeText(this, "离线缓存未能完全清除，正在重新加载", Toast.LENGTH_LONG).show();
+            if (!cleared) Toast.makeText(this, AppLanguage.getString(R.string.editor_partial_cache_clear), Toast.LENGTH_LONG).show();
             openEditor(address, true);
         });
     }
@@ -199,7 +203,7 @@ public final class MainActivity extends Activity {
         try {
             bridge = new EditorBridge(this, editor, selected);
         } catch (IOException error) {
-            throw new IllegalStateException("无法读取兼容脚本", error);
+            throw new IllegalStateException(AppLanguage.getString(R.string.editor_script_unavailable), error);
         } catch (IllegalArgumentException invalid) {
             closeEditor();
             showFailure();
@@ -221,8 +225,20 @@ public final class MainActivity extends Activity {
         editor.evaluateJavascript("window.dispatchEvent(new CustomEvent('gtools-zoom', {detail:" + percent + "}))", null);
     }
 
+    void updateLanguage() {
+        if (!AppLanguage.refresh(this)) return;
+        if (bridge != null) bridge.languageChanged();
+        if (browser != null) browser.languageChanged();
+        if (tasks != null) tasks.update();
+    }
+
     @Override public void onConfigurationChanged(Configuration config) {
         super.onConfigurationChanged(config);
+        int changes = lastConfig.updateFrom(config);
+        int languageChanges = ActivityInfo.CONFIG_LOCALE | ActivityInfo.CONFIG_LAYOUT_DIRECTION;
+        if ((changes & languageChanges) != 0) updateLanguage();
+        // 单独切换语言时不改变网页布局，避免取消进行中的截图。
+        if ((changes & ~languageChanges) == 0) return;
         if (editor != null) settings.restoreZoom(address);
         if (browser != null) browser.layoutChanged();
     }
@@ -235,10 +251,10 @@ public final class MainActivity extends Activity {
         if (loadingFailed || isFinishing() || isDestroyed()) return;
         releasePage();
         loadingFailed = true;
-        new AlertDialog.Builder(this).setMessage("加载失败，请检查网络或填写编辑器最终网址。")
-                .setPositiveButton("重试", (dialog, which) -> retryIfFailed())
-                .setNeutralButton("修改地址", (dialog, which) -> settings.editAddress(address))
-                .setNegativeButton("关闭", (dialog, which) -> finish()).setCancelable(false).show();
+        new AlertDialog.Builder(this).setMessage(AppLanguage.getString(R.string.editor_load_failed))
+                .setPositiveButton(AppLanguage.getString(R.string.action_retry), (dialog, which) -> retryIfFailed())
+                .setNeutralButton(AppLanguage.getString(R.string.editor_change_address), (dialog, which) -> settings.editAddress(address))
+                .setNegativeButton(AppLanguage.getString(R.string.action_close), (dialog, which) -> finish()).setCancelable(false).show();
     }
 
     private static final class TaskWebView extends WebView {
@@ -282,7 +298,7 @@ public final class MainActivity extends Activity {
         try {
             startActivity(new Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE));
         } catch (ActivityNotFoundException error) {
-            Toast.makeText(this, "没有可用的外部浏览器", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, AppLanguage.getString(R.string.external_browser_missing), Toast.LENGTH_SHORT).show();
         }
     }
 
@@ -331,7 +347,11 @@ public final class MainActivity extends Activity {
         }
 
         @Override public void onPageCommitVisible(WebView view, String url) {
-            if (view == editor && selected.matches(url)) settings.restoreZoom(selected);
+            if (view == editor && selected.matches(url)) {
+                settings.restoreZoom(selected);
+                // 文档启动脚本在创建 WebView 时注册，此后可能已切换语言。
+                bridge.languageChanged();
+            }
         }
 
         @Override public void onPageFinished(WebView view, String url) {

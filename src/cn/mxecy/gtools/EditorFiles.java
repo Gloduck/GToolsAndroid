@@ -1,5 +1,7 @@
 package cn.mxecy.gtools;
 
+import static cn.mxecy.gtools.AppLanguage.getString;
+
 import android.app.Activity;
 import android.content.ClipData;
 import android.content.ContentResolver;
@@ -106,16 +108,16 @@ final class EditorFiles implements Closeable {
 
     private static void fail(Reply reply, Exception error) {
         if (error instanceof FileError) reply.error(((FileError) error).name, error.getMessage());
-        else if (error instanceof SecurityException) reply.error("NotAllowedError", "没有文件访问权限");
-        else if (error instanceof FileNotFoundException) reply.error("NotFoundError", "文件或目录不存在");
+        else if (error instanceof SecurityException) reply.error("NotAllowedError", getString(R.string.files_access_denied));
+        else if (error instanceof FileNotFoundException) reply.error("NotFoundError", getString(R.string.files_not_found));
         else if (error instanceof JSONException || error instanceof IllegalArgumentException) {
-            reply.error("TypeError", "无效的文件操作参数");
-        } else reply.error("OperationError", "文件操作失败，请检查存储空间和文件访问权限");
+            reply.error("TypeError", getString(R.string.files_invalid_arguments));
+        } else reply.error("OperationError", getString(R.string.files_operation_failed));
     }
 
     void handle(String op, JSONObject args, Reply reply) {
         try {
-            if (closed) throw new FileError("AbortError", "页面已关闭");
+            if (closed) throw new FileError("AbortError", getString(R.string.files_page_closed));
             if ("fs.pick".equals(op)) pick(args, reply);
             else reply.success(execute(op, args));
         } catch (Exception error) {
@@ -155,13 +157,13 @@ final class EditorFiles implements Closeable {
         String mode = args.getString("mode");
         Intent intent = pickerIntent(mode, args);
         Picker pending = new Picker("directory".equals(mode), reply);
-        if (!picker.compareAndSet(null, pending)) throw new FileError("InvalidStateError", "文件选择器已打开");
+        if (!picker.compareAndSet(null, pending)) throw new FileError("InvalidStateError", getString(R.string.files_picker_open));
         activity.runOnUiThread(() -> {
             if (closed || picker.get() != pending) return;
             try {
                 activity.startActivityForResult(intent, pending.requestCode);
             } catch (RuntimeException error) {
-                if (picker.compareAndSet(pending, null)) reply.error("NotSupportedError", "无法打开系统文件选择器");
+                if (picker.compareAndSet(pending, null)) reply.error("NotSupportedError", getString(R.string.files_picker_unavailable));
             }
         });
     }
@@ -170,13 +172,13 @@ final class EditorFiles implements Closeable {
         Picker pending = picker.get();
         if (pending == null || pending.requestCode != requestCode || !picker.compareAndSet(pending, null)) return;
         if (resultCode != Activity.RESULT_OK || data == null) {
-            pending.reply.error("AbortError", "已取消选择");
+            pending.reply.error("AbortError", getString(R.string.files_selection_canceled));
             return;
         }
         try {
             io.execute(() -> completePick(pending, data));
         } catch (RejectedExecutionException error) {
-            pending.reply.error("AbortError", "页面已关闭");
+            pending.reply.error("AbortError", getString(R.string.files_page_closed));
         }
     }
 
@@ -265,7 +267,7 @@ final class EditorFiles implements Closeable {
             case "fs.openWrite":
                 if (!permitted(uri, true)) throw new SecurityException();
                 return openStream(writers, draft(uri, args.optBoolean("keepExistingData")));
-            default: throw new FileError("NotSupportedError", "不支持的文件操作");
+            default: throw new FileError("NotSupportedError", getString(R.string.files_unsupported_operation));
         }
     }
 
@@ -338,7 +340,7 @@ final class EditorFiles implements Closeable {
         if (cursor.getExtras().getBoolean(DocumentsContract.EXTRA_LOADING)
                 || cursor.getExtras().containsKey(DocumentsContract.EXTRA_ERROR)) {
             cursor.close();
-            throw new FileError("NotReadableError", "目录尚未加载完成，请稍后重试");
+            throw new FileError("NotReadableError", getString(R.string.files_loading_directory));
         }
         return cursor;
     }
@@ -377,10 +379,10 @@ final class EditorFiles implements Closeable {
             // 部分提供器会自动给文件重命名。Git 索引、对象和锁文件必须严格同名。
             if (!Objects.equals(name, result.getString("name"))) {
                 DocumentsContract.deleteDocument(resolver, created);
-                throw new FileError("InvalidModificationError", "存储位置无法使用指定文件名");
+                throw new FileError("InvalidModificationError", getString(R.string.files_invalid_name));
             }
         }
-        if (!Objects.equals(kind, result.getString("kind"))) throw new FileError("TypeMismatchError", "文件类型不匹配");
+        if (!Objects.equals(kind, result.getString("kind"))) throw new FileError("TypeMismatchError", getString(R.string.files_type_mismatch));
         return result;
     }
 
@@ -390,7 +392,7 @@ final class EditorFiles implements Closeable {
         Uri uri = document(result.getString("id"));
         if ("directory".equals(result.getString("kind")) && !args.optBoolean("recursive")) {
             try (Cursor cursor = children(uri)) {
-                if (cursor.moveToFirst()) throw new FileError("InvalidModificationError", "目录非空");
+                if (cursor.moveToFirst()) throw new FileError("InvalidModificationError", getString(R.string.files_directory_not_empty));
             }
         }
         if (!DocumentsContract.deleteDocument(resolver, uri)) throw new IOException();
@@ -466,7 +468,7 @@ final class EditorFiles implements Closeable {
 
     private String readChunk(String id) throws IOException {
         InputStream reader = readers.get(id);
-        if (reader == null) throw new FileError("InvalidStateError", "读取流已关闭");
+        if (reader == null) throw new FileError("InvalidStateError", getString(R.string.files_reader_closed));
         int count = reader.read(buffer);
         return count == -1 ? "" : Base64.encodeToString(buffer, 0, count, Base64.NO_WRAP);
     }
@@ -480,7 +482,7 @@ final class EditorFiles implements Closeable {
             return true;
         }
         Draft pending = writers.get(id);
-        if (pending == null) throw new FileError("InvalidStateError", "写入流已关闭");
+        if (pending == null) throw new FileError("InvalidStateError", getString(R.string.files_writer_closed));
         switch (op) {
             case "fs.write":
                 String data = args.getString("data");
@@ -497,7 +499,7 @@ final class EditorFiles implements Closeable {
                 writers.remove(id);
                 commit(pending);
                 break;
-            default: throw new FileError("NotSupportedError", "不支持的文件流操作");
+            default: throw new FileError("NotSupportedError", getString(R.string.files_unsupported_stream_action));
         }
         return true;
     }
@@ -517,7 +519,7 @@ final class EditorFiles implements Closeable {
     public void close() {
         closed = true;
         Picker pending = picker.getAndSet(null);
-        if (pending != null) pending.reply.error("AbortError", "页面已关闭");
+        if (pending != null) pending.reply.error("AbortError", getString(R.string.files_page_closed));
         closeAll(readers);
         closeAll(writers);
         documents.clear();

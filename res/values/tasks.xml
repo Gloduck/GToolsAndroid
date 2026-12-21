@@ -1,0 +1,27 @@
+<resources>
+    <string name="task_channel">Editor background tasks</string>
+    <string name="task_stop_all">Stop protection and executor</string>
+    <string name="task_cpu_unavailable">Could not keep the CPU awake</string>
+    <string name="task_starting">Starting background protection</string>
+    <string name="task_unprotected">Task running · Unprotected</string>
+    <string name="task_manual_failed">Manual protection is inactive</string>
+    <string name="task_auto_idle">Auto-protect AI and executor · Idle</string>
+    <string name="task_auto_off">Automatic protection off</string>
+    <string name="task_ai_executor">Protecting AI and local executor</string>
+    <string name="task_executor">Protecting local executor</string>
+    <string name="task_ai">Protecting AI task</string>
+    <string name="task_manual">Manual protection on</string>
+    <string name="task_denied">Background protection was blocked. Check app settings.</string>
+    <string name="task_status">Task notifications: %1$s\nBackground restrictions: %2$s\nBattery optimization: %3$s</string>
+    <string name="task_restricted">Restricted</string>
+    <string name="task_unrestricted">Unrestricted</string>
+    <string name="task_exempt">Exempt</string>
+    <string name="task_open_settings">Open app info in system settings</string>
+    <string name="task_notification_settings">Notifications</string>
+    <string name="task_app_info">App info</string>
+    <string name="task_help">If tasks stop in the background, check battery restrictions in App info.\n\nAutomatic protection starts when an AI task is detected or the local executor starts. If a task is missed, turn on protection before leaving the app.\n\nProtection keeps the CPU awake and uses more power. Turn off manual protection when done. Stopping protection does not cancel AI requests.</string>
+    <string name="task_enable_manual">Start now</string>
+    <string name="task_disable_auto">Auto off</string>
+    <string name="task_enable_auto">Auto on</string>
+    <string name="task_stop_protection">Stop</string>
+</resources>

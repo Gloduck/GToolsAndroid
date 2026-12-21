@@ -1,5 +1,7 @@
 package cn.mxecy.gtools;
 
+import static cn.mxecy.gtools.AppLanguage.getString;
+
 import android.content.Intent;
 import android.os.Handler;
 import android.os.Looper;
@@ -19,6 +21,8 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.Collections;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
@@ -71,12 +75,40 @@ final class EditorBridge implements Closeable {
         }
     }
 
+    private String messages() {
+        Map<String, String> labels = new HashMap<>();
+        labels.put("bridge_preview_required", getString(R.string.bridge_preview_required));
+        labels.put("bridge_preview_incomplete", getString(R.string.bridge_preview_incomplete));
+        labels.put("bridge_marker_area_missing", getString(R.string.bridge_marker_area_missing));
+        labels.put("bridge_preview_moved", getString(R.string.bridge_preview_moved));
+        labels.put("bridge_preview_covered", getString(R.string.bridge_preview_covered));
+        labels.put("bridge_capture_in_progress", getString(R.string.bridge_capture_in_progress));
+        labels.put("bridge_preview_failed", getString(R.string.bridge_preview_failed));
+        labels.put("bridge_page_hidden", getString(R.string.bridge_page_hidden));
+        labels.put("bridge_request_too_large", getString(R.string.bridge_request_too_large));
+        labels.put("bridge_browser_disconnected", getString(R.string.bridge_browser_disconnected));
+        labels.put("bridge_browser_click_connect", getString(R.string.bridge_browser_click_connect));
+        labels.put("bridge_invalid_filename", getString(R.string.bridge_invalid_filename));
+        labels.put("bridge_invalid_contents", getString(R.string.bridge_invalid_contents));
+        labels.put("preview_changing_window", getString(R.string.preview_changing_window));
+        labels.put("files_selection_canceled", getString(R.string.files_selection_canceled));
+        return new JSONObject(labels).toString();
+    }
+
+    void languageChanged() {
+        if (address.matches(view.getUrl())) {
+            view.evaluateJavascript("window.dispatchEvent(new CustomEvent('gtools-app-language', {detail:"
+                    + messages() + "}))", null);
+        }
+    }
+
     private String startupScript() throws IOException {
         StringBuilder script = new StringBuilder("(() => { 'use strict';\n");
         script.append("if (window !== top || location.origin !== ").append(JSONObject.quote(address.origin))
                 .append(" || location.pathname !== ").append(JSONObject.quote(address.path)).append(") return;\n");
         // 原生端口对来源内的网页可见，只有文档启动脚本的闭包持有调用凭证。
         script.append("const guard = '").append(guard).append("';\n");
+        script.append("const messages = ").append(messages()).append(";\n");
         script.append("const landscapeCss = ").append(JSONObject.quote(readAsset("landscape.css"))).append(";\n");
         for (String file : MODULES) script.append(readAsset(file)).append('\n');
         return script.append(readAsset("start.js")).append("\n})();\n//# sourceURL=")
@@ -105,7 +137,7 @@ final class EditorBridge implements Closeable {
                 if (session == files) session.handle(op, args, reply);
             });
         } else if ("browser".equals(op)) {
-            if (browser == null) reply.error("NotAllowedError", "请先连接浏览器助手");
+            if (browser == null) reply.error("NotAllowedError", getString(R.string.assistant_connect_first));
             else browser.handle(args, reply);
         } else if (op.startsWith("preview.")) {
             capture.handle(op, args, reply);
@@ -138,7 +170,7 @@ final class EditorBridge implements Closeable {
         switch (op) {
             case "browser.connect":
                 if (!activity.editorVisible()) {
-                    reply.error("NotAllowedError", "请在编辑器中连接浏览器助手");
+                    reply.error("NotAllowedError", getString(R.string.assistant_connect_in_editor));
                     return;
                 }
                 activity.browser.connect(io);
@@ -179,7 +211,7 @@ final class EditorBridge implements Closeable {
                 main.post(() -> finishClear(args.optBoolean("cleared")));
                 return;
             default:
-                reply.error("NotAllowedError", "当前操作不可用");
+                reply.error("NotAllowedError", getString(R.string.editor_action_unavailable));
                 return;
         }
         reply.success(true);
@@ -192,11 +224,11 @@ final class EditorBridge implements Closeable {
 
     private void copyText(String text, Reply reply) {
         if (!activity.editorVisible()) {
-            reply.error("NotAllowedError", "当前操作不可用");
+            reply.error("NotAllowedError", getString(R.string.editor_action_unavailable));
         } else if (activity.copyText(text)) {
             reply.success(true);
         } else {
-            reply.error("NotAllowedError", "无法写入剪贴板");
+            reply.error("NotAllowedError", getString(R.string.clipboard_write_failed));
         }
     }
 

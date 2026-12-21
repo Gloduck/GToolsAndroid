@@ -34,6 +34,8 @@ import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 
+import static cn.mxecy.gtools.AppLanguage.getString;
+
 /** 标签各自持有普通 WebView，外部网站不安装编辑器的原生桥。 */
 final class BrowserTabs {
     private static final String BLANK = "about:blank";
@@ -62,7 +64,7 @@ final class BrowserTabs {
 
         String title() {
             String url = url();
-            if (url.isEmpty()) return "新标签页";
+            if (url.isEmpty()) return getString(R.string.browser_new_tab);
             String title = view.getTitle();
             return TextUtils.isEmpty(title) ? url : title;
         }
@@ -112,6 +114,10 @@ final class BrowserTabs {
 
     View shortcut(Runnable dismissDrawer) {
         return panel.shortcut(dismissDrawer);
+    }
+
+    void languageChanged() {
+        panel.languageChanged();
     }
 
     void layoutChanged() {

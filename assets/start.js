@@ -1,4 +1,6 @@
 // EditorBridge 已在脚本开头核对顶层窗口、配置的来源和路径。
+// 仅更新兼容脚本自身的提示，不改网页的语言或内容。
+window.addEventListener('gtools-app-language', event => Object.assign(messages, event.detail));
 const port = window.GToolsEditor;
 const post = port.postMessage.bind(port);
 const serialize = JSON.stringify;
@@ -18,7 +20,7 @@ function call(op, args = {}) {
         pending.set(id, {op, resolve, reject});
         try {
             const data = serialize({__proto__: null, guard, id, op, args});
-            if (data.length > 1048576) throw new DOMException('请求数据过大', 'QuotaExceededError');
+            if (data.length > 1048576) throw new DOMException(messages.bridge_request_too_large, 'QuotaExceededError');
             post(data);
         } catch (error) {
             pending.delete(id);
@@ -29,7 +31,7 @@ function call(op, args = {}) {
 // 只有用户主动连接后才提供操作接口，切换文档时撤销整次连接。
 let browserSession;
 function browserDisconnected() {
-    return new DOMException('浏览器助手已断开', 'InvalidStateError');
+    return new DOMException(messages.bridge_browser_disconnected, 'InvalidStateError');
 }
 function disconnectBrowser() {
     if (!browserSession) return;
@@ -49,7 +51,7 @@ function disconnectBrowser() {
 Object.defineProperty(window, 'gtoolsBrowserConnect', {value: async interactive => {
     if (window.gtoolsBrowser) return true;
     if (interactive !== true || browserSession) return false;
-    if (!navigator.userActivation?.isActive) throw new DOMException('请点击连接浏览器助手', 'NotAllowedError');
+    if (!navigator.userActivation?.isActive) throw new DOMException(messages.bridge_browser_click_connect, 'NotAllowedError');
     const session = (action, args = {}) => {
         if (browserSession !== session) return Promise.reject(browserDisconnected());
         return call('browser', {...args, action});
@@ -72,9 +74,9 @@ Object.defineProperty(window, 'gtoolsBrowserConnect', {value: async interactive 
 }});
 window.addEventListener('pagehide', disconnectBrowser);
 
-installDevice(call);
-installFiles(call);
-installCapture(call);
+installDevice(call, messages);
+installFiles(call, messages);
+installCapture(call, messages);
 installConsole(call);
 installRequests(call);
 installPairing(call);

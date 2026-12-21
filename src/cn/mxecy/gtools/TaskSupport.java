@@ -1,5 +1,7 @@
 package cn.mxecy.gtools;
 
+import static cn.mxecy.gtools.AppLanguage.getString;
+
 import android.Manifest;
 import android.app.ActivityManager;
 import android.app.AlertDialog;
@@ -71,10 +73,10 @@ final class TaskSupport {
 
     String summary() {
         if (running) return requested;
-        if (!requested.isEmpty()) return "后台保护启动中";
-        if (busy || executor) return "任务运行中 · 当前未保护";
-        if (manual) return "手动保护未生效";
-        return enabled() ? "自动保护 AI 和执行器 · 当前空闲" : "自动保护已关闭";
+        if (!requested.isEmpty()) return getString(R.string.task_starting);
+        if (busy || executor) return getString(R.string.task_unprotected);
+        if (manual) return getString(R.string.task_manual_failed);
+        return enabled() ? getString(R.string.task_auto_idle) : getString(R.string.task_auto_off);
     }
 
     boolean aiTaskRunning() { return busy; }
@@ -83,10 +85,10 @@ final class TaskSupport {
 
     private String protectionLabel() {
         if (executor && !suppressExecutor && enabled()) {
-            return protectAi() ? "正在保护 AI 和本地执行器" : "正在保护本地执行器";
+            return protectAi() ? getString(R.string.task_ai_executor) : getString(R.string.task_executor);
         }
-        if (protectAi()) return "正在保护 AI 任务";
-        return manual ? "已手动开启后台保护" : "";
+        if (protectAi()) return getString(R.string.task_ai);
+        return manual ? getString(R.string.task_manual) : "";
     }
 
     void update() {
@@ -102,7 +104,7 @@ final class TaskSupport {
                 requested = label;
             } catch (RuntimeException denied) {
                 if (requested.isEmpty() && activity.resumed()) {
-                    Toast.makeText(activity, "系统未允许后台保护，请检查应用设置", Toast.LENGTH_LONG).show();
+                    Toast.makeText(activity, getString(R.string.task_denied), Toast.LENGTH_LONG).show();
                 }
             }
         }
@@ -168,9 +170,10 @@ final class TaskSupport {
                 && (channel == null || channel.getImportance() != NotificationManager.IMPORTANCE_NONE);
         boolean restricted = activity.getSystemService(ActivityManager.class).isBackgroundRestricted();
         boolean exempt = activity.getSystemService(PowerManager.class).isIgnoringBatteryOptimizations(activity.getPackageName());
-        return summary() + "\n\n任务通知：" + (visible ? "已开启" : "已关闭")
-                + "\n系统后台限制：" + (restricted ? "已限制" : "未限制")
-                + "\n电池优化：" + (exempt ? "已豁免" : "已启用");
+        return summary() + "\n\n" + getString(R.string.task_status,
+                getString(visible ? R.string.status_on : R.string.status_off),
+                getString(restricted ? R.string.task_restricted : R.string.task_unrestricted),
+                getString(exempt ? R.string.task_exempt : R.string.status_enabled));
     }
 
     private Button settingsButton(String label, Intent intent) {
@@ -180,7 +183,7 @@ final class TaskSupport {
             try {
                 activity.startActivity(intent);
             } catch (ActivityNotFoundException | SecurityException unavailable) {
-                Toast.makeText(activity, "请在系统设置中打开本应用的详情", Toast.LENGTH_LONG).show();
+                Toast.makeText(activity, getString(R.string.task_open_settings), Toast.LENGTH_LONG).show();
             }
         });
         return button;
@@ -195,29 +198,27 @@ final class TaskSupport {
         panel.addView(status);
         LinearLayout actions = new LinearLayout(activity);
         String pkg = activity.getPackageName();
-        actions.addView(settingsButton("通知设置", new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+        actions.addView(settingsButton(getString(R.string.task_notification_settings), new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
                 .putExtra(Settings.EXTRA_APP_PACKAGE, pkg)));
-        actions.addView(settingsButton("应用详情", new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+        actions.addView(settingsButton(getString(R.string.task_app_info), new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
                 Uri.parse("package:" + pkg))));
         panel.addView(actions);
         TextView help = new TextView(activity);
-        help.setText("后台任务中断时，可在应用详情中检查后台用电限制。"
-                + "\n\n自动保护在识别到 AI 任务或启动本地执行器时生效。若未识别到任务，可在切出前手动开启。"
-                + "\n\n保护期间保持 CPU 唤醒，耗电会增加。手动开启后请在用完时停止保护。停止保护不会取消 AI 请求。");
+        help.setText(getString(R.string.task_help));
         panel.addView(help);
         ScrollView scroll = new ScrollView(activity);
         scroll.addView(panel);
-        AlertDialog dialog = new AlertDialog.Builder(activity).setTitle("后台运行").setView(scroll)
-                .setPositiveButton("手动开启", (d, w) -> setManual(requested.isEmpty()))
-                .setNeutralButton(enabled() ? "关闭自动保护" : "开启自动保护", (d, w) -> {
+        AlertDialog dialog = new AlertDialog.Builder(activity).setTitle(getString(R.string.background_tasks)).setView(scroll)
+                .setPositiveButton(getString(R.string.task_enable_manual), (d, w) -> setManual(requested.isEmpty()))
+                .setNeutralButton(enabled() ? getString(R.string.task_disable_auto) : getString(R.string.task_enable_auto), (d, w) -> {
                     settings.edit().putBoolean(AUTO_BACKGROUND, !enabled()).apply();
                     suppressed = suppressExecutor = false;
                     update();
-                }).setNegativeButton("关闭", null).show();
+                }).setNegativeButton(getString(R.string.action_close), null).show();
         // 服务确认、任务结束及从系统设置返回后，刷新当前弹窗，无需轮询。
         refreshDialog = () -> {
             status.setText(systemStatus());
-            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setText(requested.isEmpty() ? "手动开启" : "停止保护");
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setText(requested.isEmpty() ? getString(R.string.task_enable_manual) : getString(R.string.task_stop_protection));
         };
         dialog.setOnDismissListener(d -> refreshDialog = null);
         refreshDialog.run();

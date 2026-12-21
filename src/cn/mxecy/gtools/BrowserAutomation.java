@@ -12,6 +12,7 @@ import androidx.webkit.CookieManagerCompat;
 import androidx.webkit.WebViewFeature;
 
 import cn.mxecy.gtools.BrowserCookies.Cookie;
+import cn.mxecy.gtools.BrowserCookies.InvalidCookie;
 import cn.mxecy.gtools.BrowserTabs.Tab;
 
 import org.json.JSONArray;
@@ -23,6 +24,8 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.ExecutorService;
+
+import static cn.mxecy.gtools.AppLanguage.getString;
 
 /** 只接受编辑器桥发来的命令。页面脚本运行在外部标签里，不能调用原生接口。 */
 final class BrowserAutomation {
@@ -49,13 +52,13 @@ final class BrowserAutomation {
         for (Tab tab : tabs.list()) {
             if (Objects.equals(id, tab.id)) return tab;
         }
-        throw new IllegalArgumentException("标签页已关闭");
+        throw new IllegalArgumentException(getString(R.string.browser_tab_closed));
     }
 
     private String url(JSONObject args) {
         String url = args.optString("url").trim();
         if (!tabs.canShare(url)) {
-            throw new IllegalArgumentException("请使用编辑器站点以外的网页地址");
+            throw new IllegalArgumentException(getString(R.string.browser_outside_editor_required));
         }
         return url;
     }
@@ -79,13 +82,13 @@ final class BrowserAutomation {
             }
             Tab tab = find(args.getString("tab_id"));
             if (!tabs.shared(tab)) {
-                reply.error("NotAllowedError", "此页面不支持 AI 操作");
+                reply.error("NotAllowedError", getString(R.string.browser_ai_unavailable));
                 return;
             }
             Object revision = args.opt("revision");
             if ((revision != null || Objects.equals("cookies", action)) && (tab.navigating
                     || !(revision instanceof Number) || tab.revision != ((Number) revision).doubleValue())) {
-                reply.error("InvalidStateError", "网页已跳转，请重新获取快照");
+                reply.error("InvalidStateError", getString(R.string.browser_snapshot_outdated));
                 return;
             }
             WebView view = tab.view;
@@ -110,12 +113,12 @@ final class BrowserAutomation {
                     view.reload();
                     break;
                 case "back":
-                    if (!view.canGoBack()) throw new IllegalArgumentException("没有上一页");
+                    if (!view.canGoBack()) throw new IllegalArgumentException(getString(R.string.browser_no_previous_page));
                     tab.navigating = true;
                     view.goBack();
                     break;
                 case "forward":
-                    if (!view.canGoForward()) throw new IllegalArgumentException("没有下一页");
+                    if (!view.canGoForward()) throw new IllegalArgumentException(getString(R.string.browser_no_next_page));
                     tab.navigating = true;
                     view.goForward();
                     break;
@@ -139,15 +142,33 @@ final class BrowserAutomation {
                     break;
                 case "press":
                     int key = KeyEvent.keyCodeFromString("KEYCODE_" + args.getString("key"));
-                    if (key <= KeyEvent.KEYCODE_UNKNOWN) throw new IllegalArgumentException("未知按键");
+                    if (key <= KeyEvent.KEYCODE_UNKNOWN) throw new IllegalArgumentException(getString(R.string.browser_unknown_key));
                     view.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, key));
                     view.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, key));
                     break;
-                default: throw new IllegalArgumentException("未知浏览器操作");
+                default: throw new IllegalArgumentException(getString(R.string.browser_unknown_action));
             }
             reply.success(state(tab));
         } catch (JSONException | IllegalArgumentException error) {
-            reply.error("TypeError", error.getMessage());
+            reply.error("TypeError", errorMessage(error));
+        }
+    }
+
+    private static String errorMessage(Exception error) {
+        if (!(error instanceof InvalidCookie)) return error.getMessage();
+        switch (((InvalidCookie) error).reason) {
+            case AMBIGUOUS: return getString(R.string.browser_cookie_ambiguous);
+            case INVALID_FLAG: return getString(R.string.browser_cookie_invalid_flag);
+            case INVALID_VALUE: return getString(R.string.browser_cookie_invalid_value);
+            case INVALID_NAME: return getString(R.string.browser_cookie_invalid_name);
+            case INVALID_DOMAIN: return getString(R.string.browser_cookie_invalid_domain);
+            case INVALID_PATH: return getString(R.string.browser_cookie_invalid_path);
+            case HTTP_ONLY_REQUIRED: return getString(R.string.browser_cookie_http_only_required);
+            case HTTPS_REQUIRED: return getString(R.string.browser_cookie_https_required);
+            case INVALID_SAME_SITE: return getString(R.string.browser_cookie_invalid_same_site);
+            case SECURE_REQUIRED: return getString(R.string.browser_cookie_secure_required);
+            case INVALID_EXPIRY: return getString(R.string.browser_cookie_invalid_expiry);
+            default: return getString(R.string.browser_cookie_invalid_arguments);
         }
     }
 
@@ -166,12 +187,12 @@ final class BrowserAutomation {
 
     private void cookies(Tab tab, JSONObject args, Reply reply) throws JSONException {
         if (!WebViewFeature.isFeatureSupported(WebViewFeature.GET_COOKIE_INFO)) {
-            reply.error("NotSupportedError", "请更新 Android 系统 WebView 以管理 Cookie");
+            reply.error("NotSupportedError", getString(R.string.browser_cookie_update_webview));
             return;
         }
         String operation = args.optString("operation");
         boolean set = Objects.equals("set", operation);
-        if (args.has("url") || set != args.has("value")) throw new IllegalArgumentException("Cookie 参数无效");
+        if (args.has("url") || set != args.has("value")) throw new IllegalArgumentException(getString(R.string.browser_cookie_invalid_arguments));
         String url = tab.url();
         int revision = tab.revision;
         CookieManager manager = CookieManager.getInstance();
@@ -179,7 +200,7 @@ final class BrowserAutomation {
         try {
             page = readCookies(manager, url);
         } catch (RuntimeException error) {
-            reply.error("OperationError", error.getMessage());
+            reply.error("OperationError", errorMessage(error));
             return;
         }
         final List<Cookie> targets;
@@ -198,10 +219,10 @@ final class BrowserAutomation {
                     Cookie target = page.target(args::opt, set);
                     targets = target == null ? Collections.emptyList() : Collections.singletonList(target);
                 } catch (ClassCastException invalid) {
-                    throw new IllegalArgumentException("Cookie 参数类型无效");
+                    throw new IllegalArgumentException(getString(R.string.browser_cookie_invalid_types));
                 }
                 break;
-            default: throw new IllegalArgumentException("未知 Cookie 操作");
+            default: throw new IllegalArgumentException(getString(R.string.browser_cookie_unknown_action));
         }
         if (targets.isEmpty()) {
             reply.success(new JSONObject().put("deleted", 0));
@@ -215,7 +236,7 @@ final class BrowserAutomation {
                 if (--remaining != 0 || tabs.automation() != BrowserAutomation.this) return;
                 if (!tabs.shared(tab) || tab.revision != revision || tab.navigating
                         || !Objects.equals(url, tab.url())) {
-                    reply.error("InvalidStateError", "网页已切换或浏览器助手已断开");
+                    reply.error("InvalidStateError", getString(R.string.browser_page_changed_or_disconnected));
                     return;
                 }
                 try {
@@ -231,9 +252,9 @@ final class BrowserAutomation {
                     Cookie target = targets.get(0);
                     Cookie saved = success ? updated.find(target.name, target.domain, target.path) : null;
                     if (saved != null) reply.success(new JSONObject().put("cookie", metadata(saved)));
-                    else reply.error("OperationError", "WebView 未保存该 Cookie");
+                    else reply.error("OperationError", getString(R.string.browser_cookie_not_saved));
                 } catch (RuntimeException | JSONException error) {
-                    reply.error("OperationError", error.getMessage());
+                    reply.error("OperationError", errorMessage(error));
                 }
             }
         };
@@ -252,22 +273,22 @@ final class BrowserAutomation {
 
     private void evaluate(Tab tab, String script, Reply reply) {
         if (tab.url().isEmpty()) {
-            reply.error("InvalidStateError", "请等待网页载入");
+            reply.error("InvalidStateError", getString(R.string.browser_wait_for_page));
             return;
         }
         int revision = tab.revision;
         // 提交到渲染进程后可能已切换文档，不能把上一页的操作发往新地址。
         String source = "(() => { try { if (location.href !== " + JSONObject.quote(tab.url())
-                + ") throw Error('网页地址已改变'); return {value:(" + script
+                + ") throw Error(" + JSONObject.quote(getString(R.string.browser_url_changed)) + "); return {value:(" + script
                 + "\n)}; } catch(e) {return {error:e?.stack || String(e)}} })()";
         tab.view.evaluateJavascript(source, result -> {
             if (!tabs.shared(tab) || tab.revision != revision) {
-                reply.error("InvalidStateError", "网页已切换或浏览器助手已断开");
+                reply.error("InvalidStateError", getString(R.string.browser_page_changed_or_disconnected));
                 return;
             }
             try {
                 Object response = new JSONTokener(result == null ? "null" : result).nextValue();
-                if (!(response instanceof JSONObject)) throw new JSONException("网页未返回有效结果");
+                if (!(response instanceof JSONObject)) throw new JSONException(getString(R.string.browser_invalid_page_result));
                 JSONObject data = (JSONObject) response;
                 if (data.has("error")) reply.error("OperationError", data.getString("error"));
                 else reply.success(data.opt("value"));
@@ -279,7 +300,7 @@ final class BrowserAutomation {
 
     // 坐标相对当前可见视口归一化，避免页面缩放和屏幕密度导致点击位置偏移。
     private static void tap(WebView view, double x, double y) {
-        if (!(x >= 0 && x < 1 && y >= 0 && y < 1)) throw new IllegalArgumentException("点击位置超出网页");
+        if (!(x >= 0 && x < 1 && y >= 0 && y < 1)) throw new IllegalArgumentException(getString(R.string.browser_tap_outside_page));
         long now = SystemClock.uptimeMillis();
         for (int action : new int[]{MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP}) {
             MotionEvent event = MotionEvent.obtain(now, SystemClock.uptimeMillis(), action,

@@ -1,6 +1,6 @@
-function installDevice(call) {
+function installDevice(call, messages) {
     function requireVisible() {
-        if (document.visibilityState !== 'visible') throw new DOMException('页面不可见', 'NotAllowedError');
+        if (document.visibilityState !== 'visible') throw new DOMException(messages.bridge_page_hidden, 'NotAllowedError');
     }
 
     let percent = 100;

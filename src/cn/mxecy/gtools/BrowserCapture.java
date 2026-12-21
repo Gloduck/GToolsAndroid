@@ -17,12 +17,14 @@ import org.json.JSONObject;
 import java.io.ByteArrayOutputStream;
 import java.util.concurrent.ExecutorService;
 
+import static cn.mxecy.gtools.AppLanguage.getString;
+
 /** 可见页只复制网页区域。后台页在独立窗口合成，不能截到前面的编辑器或其他网页。 */
 final class BrowserCapture {
     private final MainActivity activity;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService io;
-    private final Runnable timeout = () -> fail("等待网页截图超时");
+    private final Runnable timeout = () -> fail(getString(R.string.browser_capture_timeout));
     private PreviewDisplay display;
     private Reply pending;
 
@@ -34,7 +36,7 @@ final class BrowserCapture {
     void start(Tab tab, Reply reply) {
         WebView view = tab.view;
         if (pending != null || view.getWidth() == 0 || view.getHeight() == 0) {
-            reply.error("InvalidStateError", "网页正在截图或尚未就绪");
+            reply.error("InvalidStateError", getString(R.string.browser_capture_not_ready));
             return;
         }
         pending = reply;
@@ -42,7 +44,7 @@ final class BrowserCapture {
         if (activity.browser.currentView() != view || !activity.started()) {
             display = PreviewDisplay.open(activity, view, this::cancel);
             if (display == null) {
-                fail("无法创建后台截图窗口");
+                fail(getString(R.string.browser_capture_window_failed));
                 return;
             }
         }
@@ -78,7 +80,7 @@ final class BrowserCapture {
             PixelCopy.request(window, area, pixels, status -> {
                 if (pending != reply || !valid(tab, revision) || status != PixelCopy.SUCCESS) {
                     pixels.recycle();
-                    if (pending == reply) fail("网页截图失败，PixelCopy " + status);
+                    if (pending == reply) fail(getString(R.string.browser_capture_failed, status));
                     return;
                 }
                 io.execute(() -> encode(pixels, tab, revision, reply));
@@ -93,7 +95,7 @@ final class BrowserCapture {
         try {
             ByteArrayOutputStream bytes = new ByteArrayOutputStream();
             if (!pixels.compress(Bitmap.CompressFormat.PNG, 100, bytes)) {
-                throw new IllegalStateException("无法编码网页截图");
+                throw new IllegalStateException(getString(R.string.browser_capture_encode_failed));
             }
             JSONObject image = new JSONObject().put("width", pixels.getWidth()).put("height", pixels.getHeight())
                     .put("data", Base64.encodeToString(bytes.toByteArray(), Base64.NO_WRAP));
@@ -117,7 +119,7 @@ final class BrowserCapture {
     }
 
     void cancel() {
-        if (pending != null) fail("页面切换，截图已取消");
+        if (pending != null) fail(getString(R.string.browser_capture_cancelled));
     }
 
     private void fail(String message) {

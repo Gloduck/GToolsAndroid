@@ -27,12 +27,12 @@ import cn.mxecy.gtools.BrowserTabs.Tab;
 import cn.mxecy.gtools.BrowserLibrary.Entry;
 import cn.mxecy.gtools.BrowserPanel.Sheet;
 
+import static cn.mxecy.gtools.AppLanguage.getString;
 import static cn.mxecy.gtools.BrowserPanel.WHITE;
 import static cn.mxecy.gtools.BrowserPanel.grow;
 
 /** 处理标签页菜单中的浏览、分享、下载和数据管理操作。 */
 final class BrowserMenu {
-    private static final String[] ENGINES = {"必应", "百度", "Google", "DuckDuckGo"};
     private static final String[] SEARCH = {"https://www.bing.com/search?q=", "https://www.baidu.com/s?wd=",
             "https://www.google.com/search?q=", "https://duckduckgo.com/?q="};
     private final MainActivity activity;
@@ -53,26 +53,27 @@ final class BrowserMenu {
 
     void open() {
         Sheet sheet = ui.new Sheet();
+        sheet.redraw = this::open;
         WebView view = tab().view;
         LinearLayout tools = ui.row();
-        ui.tool(tools, sheet, "上一页", R.drawable.browser_back, browser.canGoBack(), browser::goBack);
-        ui.tool(tools, sheet, "下一页", R.drawable.browser_next, view.canGoForward(), view::goForward);
-        ui.tool(tools, sheet, tab().loading ? "停止加载" : "刷新",
+        ui.tool(tools, sheet, R.string.browser_back, R.drawable.browser_back, browser.canGoBack(), browser::goBack);
+        ui.tool(tools, sheet, R.string.browser_forward, R.drawable.browser_next, view.canGoForward(), view::goForward);
+        ui.tool(tools, sheet, tab().loading ? R.string.browser_stop_loading : R.string.action_refresh,
                 tab().loading ? R.drawable.browser_close : R.drawable.browser_refresh, true, ui::reload);
-        ui.tool(tools, sheet, "新标签页", R.drawable.browser_plus, true, () -> browser.openManual(null));
+        ui.tool(tools, sheet, R.string.browser_new_tab, R.drawable.browser_plus, true, () -> browser.openManual(null));
         sheet.body.addView(tools);
-        if (browser.shared(tab())) sheet.info("AI 可操作浏览器网页，可在编辑器的浏览器助手中断开连接。");
-        sheet.option("书签", R.drawable.browser_star, () -> entries(true));
-        sheet.option("历史记录", R.drawable.browser_history, () -> entries(false));
-        sheet.option("下载", R.drawable.browser_down, () -> start(new Intent(DownloadManager.ACTION_VIEW_DOWNLOADS)));
-        sheet.option("在网页中查找", R.drawable.browser_search, ui::find);
-        sheet.option("复制链接或分享", R.drawable.browser_link, this::share);
-        sheet.option(tab().desktop ? "切换到移动版网站" : "桌面版网站", R.drawable.browser_terminal, () -> {
+        if (browser.shared(tab())) sheet.info(getString(R.string.browser_ai_access_hint));
+        sheet.option(R.string.browser_bookmarks, R.drawable.browser_star, () -> entries(true));
+        sheet.option(R.string.browser_history, R.drawable.browser_history, () -> entries(false));
+        sheet.option(R.string.browser_downloads, R.drawable.browser_down, () -> start(new Intent(DownloadManager.ACTION_VIEW_DOWNLOADS)));
+        sheet.option(R.string.browser_find_on_page, R.drawable.browser_search, ui::find);
+        sheet.option(R.string.browser_copy_or_share_link, R.drawable.browser_link, this::share);
+        sheet.option(tab().desktop ? R.string.browser_mobile_site : R.string.browser_desktop_site, R.drawable.browser_terminal, () -> {
             tab().desktop = !tab().desktop;
             browser.applySettings(tab());
             view.reload();
         });
-        sheet.option("浏览器设置", R.drawable.browser_gear, this::settings);
+        sheet.option(R.string.browser_settings, R.drawable.browser_gear, this::settings);
         sheet.open();
     }
 
@@ -91,10 +92,10 @@ final class BrowserMenu {
     }
 
     void entries(boolean saved) {
-        String name = saved ? "书签" : "历史记录";
+        String name = getString(saved ? R.string.browser_bookmarks : R.string.browser_history);
         SearchView search = new SearchView(activity);
         search.setIconifiedByDefault(false);
-        search.setQueryHint("搜索" + name);
+        search.setQueryHint(getString(saved ? R.string.browser_search_bookmarks : R.string.browser_search_history));
         ArrayAdapter<Entry> adapter = new ArrayAdapter<Entry>(activity,
                 android.R.layout.simple_list_item_2, android.R.id.text1) {
             @Override public View getView(int position, View reused, ViewGroup parent) {
@@ -124,9 +125,9 @@ final class BrowserMenu {
             Entry entry = adapter.getItem(index);
             Sheet options = ui.new Sheet();
             options.info(entry.title);
-            options.option("在新标签页打开", R.drawable.browser_plus, () -> browser.openManual(entry.url));
-            options.option(saved ? "编辑书签" : "添加书签", R.drawable.browser_star, () -> bookmark(entry, saved));
-            options.option("删除", R.drawable.browser_close, () -> {
+            options.option(R.string.browser_open_in_new_tab, R.drawable.browser_plus, () -> browser.openManual(entry.url));
+            options.option(saved ? R.string.browser_edit_bookmark : R.string.browser_add_bookmark, R.drawable.browser_star, () -> bookmark(entry, saved));
+            options.option(R.string.action_delete, R.drawable.browser_close, () -> {
                 library.remove(saved, entry.url);
                 entries(saved);
             });
@@ -134,19 +135,21 @@ final class BrowserMenu {
             return true;
         });
         AlertDialog.Builder builder = new AlertDialog.Builder(activity).setTitle(name).setView(content)
-                .setNegativeButton("关闭", null);
+                .setNegativeButton(getString(R.string.action_close), null);
         if (saved) {
-            builder.setPositiveButton("添加书签", (d, which) -> bookmark(new Entry(tab().title(), tab().url()), false));
+            builder.setPositiveButton(getString(R.string.browser_add_bookmark), (d, which) ->
+                    bookmark(new Entry(tab().title(), tab().url()), false));
         } else {
-            builder.setPositiveButton("清空历史", (d, which) -> confirm("清空浏览历史？", "书签、网站数据和打开的标签页会保留。",
-                    library::clearHistory));
+            builder.setPositiveButton(getString(R.string.browser_clear_history), (d, which) ->
+                    confirm(getString(R.string.browser_clear_history_confirm),
+                            getString(R.string.browser_clear_history_hint), library::clearHistory));
         }
         AlertDialog window = builder.create();
         ui.present(window);
         library.list(saved, records -> {
             if (!window.isShowing()) return;
             adapter.addAll(records);
-            if (records.isEmpty()) window.setTitle("暂无" + name);
+            if (records.isEmpty()) window.setTitle(getString(saved ? R.string.browser_no_bookmarks : R.string.browser_no_history));
             search.setOnQueryTextListener(new SearchView.OnQueryTextListener() {
                 @Override public boolean onQueryTextSubmit(String query) { return true; }
                 @Override public boolean onQueryTextChange(String query) {
@@ -166,23 +169,25 @@ final class BrowserMenu {
     private void bookmark(Entry entry, boolean edit) {
         LinearLayout body = ui.column();
         body.setPadding(activity.dp(20), 0, activity.dp(20), 0);
-        EditText title = ui.input("名称", entry.title);
-        EditText address = ui.input("网址", entry.url);
+        EditText title = ui.input(getString(R.string.browser_bookmark_name), entry.title);
+        EditText address = ui.input(getString(R.string.browser_bookmark_url), entry.url);
         body.addView(title);
         body.addView(address);
-        AlertDialog window = new AlertDialog.Builder(activity).setTitle(edit ? "编辑书签" : "添加书签")
-                .setView(body).setNegativeButton("取消", null).setPositiveButton("保存", null).create();
+        AlertDialog window = new AlertDialog.Builder(activity)
+                .setTitle(getString(edit ? R.string.browser_edit_bookmark : R.string.browser_add_bookmark))
+                .setView(body).setNegativeButton(getString(R.string.action_cancel), null)
+                .setPositiveButton(getString(R.string.action_save), null).create();
         ui.present(window);
         window.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
             String url = address.getText().toString().trim();
             if (!BrowserTabs.allowedUrl(url)) {
-                address.setError("请填写完整网址");
+                address.setError(getString(R.string.browser_complete_url_required));
                 return;
             }
             String name = title.getText().toString().trim();
             library.bookmark(edit ? entry.url : null, url, name.isEmpty() ? url : name);
             window.dismiss();
-            toast("已保存书签");
+            toast(getString(R.string.browser_bookmark_saved));
         });
     }
 
@@ -190,26 +195,26 @@ final class BrowserMenu {
         try {
             activity.startActivity(action);
         } catch (ActivityNotFoundException | SecurityException unavailable) {
-            toast("没有可用的应用");
+            toast(getString(R.string.browser_no_app_available));
         }
     }
 
     private void copy(String value) {
-        toast(activity.copyText(value) ? "已复制" : "复制失败");
+        toast(getString(activity.copyText(value) ? R.string.browser_copied : R.string.browser_copy_failed));
     }
 
     private void share() {
         String url = tab().url();
         if (!URLUtil.isNetworkUrl(url)) {
-            toast("当前网页没有可分享的网址");
+            toast(getString(R.string.browser_no_link_to_share));
             return;
         }
         Sheet sheet = ui.new Sheet();
         sheet.info(url);
-        sheet.option("复制链接", R.drawable.browser_link, () -> copy(url));
-        sheet.option("分享", R.drawable.browser_next, () -> start(Intent.createChooser(new Intent(Intent.ACTION_SEND)
-                .setType("text/plain").putExtra(Intent.EXTRA_TEXT, url), "分享链接")));
-        sheet.option("用外部浏览器打开", R.drawable.browser_globe, () -> activity.openLink(Uri.parse(url)));
+        sheet.option(R.string.browser_copy_link, R.drawable.browser_link, () -> copy(url));
+        sheet.option(R.string.browser_share, R.drawable.browser_next, () -> start(Intent.createChooser(new Intent(Intent.ACTION_SEND)
+                .setType("text/plain").putExtra(Intent.EXTRA_TEXT, url), getString(R.string.browser_share_link))));
+        sheet.option(R.string.browser_open_externally, R.drawable.browser_globe, () -> activity.openLink(Uri.parse(url)));
         sheet.open();
     }
 
@@ -220,14 +225,14 @@ final class BrowserMenu {
         Sheet sheet = ui.new Sheet();
         if (hasLink) {
             sheet.info(link);
-            sheet.option("在新标签页打开", R.drawable.browser_plus, () -> browser.openManual(link));
-            sheet.option("复制链接", R.drawable.browser_link, () -> copy(link));
-            sheet.option("下载链接", R.drawable.browser_down, () -> confirmDownload(link, null, null));
+            sheet.option(R.string.browser_open_in_new_tab, R.drawable.browser_plus, () -> browser.openManual(link));
+            sheet.option(R.string.browser_copy_link, R.drawable.browser_link, () -> copy(link));
+            sheet.option(R.string.browser_download_link, R.drawable.browser_down, () -> confirmDownload(link, null, null));
         }
         if (hasImage) {
-            sheet.option("在新标签页查看图片", R.drawable.browser_plus, () -> browser.openManual(image));
-            sheet.option("复制图片地址", R.drawable.browser_link, () -> copy(image));
-            sheet.option("保存图片", R.drawable.browser_down, () -> confirmDownload(image, null, null));
+            sheet.option(R.string.browser_open_image_in_new_tab, R.drawable.browser_plus, () -> browser.openManual(image));
+            sheet.option(R.string.browser_copy_image_url, R.drawable.browser_link, () -> copy(image));
+            sheet.option(R.string.browser_save_image, R.drawable.browser_down, () -> confirmDownload(image, null, null));
         }
         sheet.open();
     }
@@ -235,17 +240,17 @@ final class BrowserMenu {
     void external(Uri uri) {
         String scheme = uri.getScheme();
         if (!Objects.equals("tel", scheme) && !Objects.equals("mailto", scheme) && !Objects.equals("sms", scheme)) return;
-        confirm("使用其他应用打开？", uri.toString(), () -> start(new Intent(Intent.ACTION_VIEW, uri)
+        confirm(getString(R.string.browser_open_other_app_confirm), uri.toString(), () -> start(new Intent(Intent.ACTION_VIEW, uri)
                 .addCategory(Intent.CATEGORY_BROWSABLE)));
     }
 
     void confirmDownload(String link, String disposition, String mime) {
         if (!BrowserTabs.allowedUrl(link)) {
-            toast("仅支持 HTTPS 或本机 HTTP 下载链接");
+            toast(getString(R.string.browser_download_url_required));
             return;
         }
         String name = URLUtil.guessFileName(link, disposition, mime).replace('/', '_').replace('\\', '_');
-        confirm("下载文件？", name + "\n" + Uri.parse(link).getHost(), () -> {
+        confirm(getString(R.string.browser_download_confirm), name + "\n" + Uri.parse(link).getHost(), () -> {
             // 系统下载可能跟随跨站重定向，不附带 WebView 的 Cookie。
             DownloadManager.Request request = new DownloadManager.Request(Uri.parse(link)).setTitle(name)
                     .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
@@ -255,15 +260,15 @@ final class BrowserMenu {
                     request.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, name);
                 }
                 activity.getSystemService(DownloadManager.class).enqueue(request);
-                toast("已加入系统下载");
+                toast(getString(R.string.browser_download_queued));
             } catch (RuntimeException unavailable) {
-                toast("无法启动系统下载");
+                toast(getString(R.string.browser_download_failed));
             }
         });
     }
 
     void unsupported() {
-        toast("仅支持 HTTPS 和 localhost、127.0.0.1 的 HTTP 地址");
+        toast(getString(R.string.browser_unsupported_url));
     }
 
     private void toast(String message) {
@@ -272,36 +277,41 @@ final class BrowserMenu {
 
     void confirm(String title, String message, Runnable action) {
         ui.present(new AlertDialog.Builder(activity).setTitle(title).setMessage(message)
-                .setNegativeButton("取消", null).setPositiveButton("确定", (d, which) -> action.run()).create());
+                .setNegativeButton(getString(R.string.action_cancel), null)
+                .setPositiveButton(getString(R.string.action_confirm), (d, which) -> action.run()).create());
     }
 
     private void settings() {
         Sheet sheet = ui.new Sheet();
-        sheet.title("浏览器设置", "完成", sheet::dismiss);
+        sheet.redraw = this::settings;
+        sheet.title(getString(R.string.browser_settings), getString(R.string.action_done), sheet::dismiss);
+        // 搜索引擎按 SEARCH 的固定下标保存，切换语言只改显示名称。
+        String[] engines = {getString(R.string.browser_engine_bing), getString(R.string.browser_engine_baidu), "Google", "DuckDuckGo"};
         int engine = settings.getInt("engine", 0);
-        sheet.option("搜索引擎 · " + ENGINES[engine], R.drawable.browser_search, () ->
-                ui.present(new AlertDialog.Builder(activity).setTitle("默认搜索引擎")
-                        .setSingleChoiceItems(ENGINES, engine, (d, which) -> {
+        sheet.option(getString(R.string.browser_search_engine, engines[engine]), R.drawable.browser_search, () ->
+                ui.present(new AlertDialog.Builder(activity).setTitle(getString(R.string.browser_default_search_engine))
+                        .setSingleChoiceItems(engines, engine, (d, which) -> {
                             settings.edit().putInt("engine", which).apply();
                             d.dismiss();
                         }).create()));
-        sheet.option("页面缩放", R.drawable.browser_plus, this::zoom);
-        sheet.option("全屏浏览", R.drawable.browser_terminal, browser::toggleFullscreen);
-        sheet.option("用户代理 · " + (settings.getString("agent", "").isEmpty() ? "默认" : "自定义"),
+        sheet.option(R.string.page_zoom, R.drawable.browser_plus, this::zoom);
+        sheet.option(R.string.browser_fullscreen, R.drawable.browser_terminal, browser::toggleFullscreen);
+        boolean custom = !settings.getString("agent", "").isEmpty();
+        sheet.option(custom ? R.string.browser_user_agent_custom : R.string.browser_user_agent_default,
                 R.drawable.browser_globe, this::userAgent);
         boolean thirdParty = settings.getBoolean("thirdParty", false);
-        sheet.option("第三方 Cookie · " + (thirdParty ? "允许" : "阻止"), R.drawable.browser_gear, () -> {
+        sheet.option(thirdParty ? R.string.browser_third_party_allowed : R.string.browser_third_party_blocked, R.drawable.browser_gear, () -> {
             settings.edit().putBoolean("thirdParty", !thirdParty).apply();
             browser.applySettings();
             settings();
         });
-        sheet.info("浏览器与编辑器共用网站存储，第三方 Cookie 设置仅影响浏览器标签页。");
-        sheet.option("清除网页资源缓存", R.drawable.browser_close, () ->
-                confirm("清除资源缓存？", "同时清除浏览器和编辑器的网络缓存。保留 Cookie 和本地项目。",
+        sheet.info(getString(R.string.browser_shared_storage_hint));
+        sheet.option(R.string.browser_clear_cache, R.drawable.browser_close, () ->
+                confirm(getString(R.string.browser_clear_cache_confirm), getString(R.string.browser_clear_cache_hint),
                         () -> tab().view.clearCache(true)));
         String url = tab().url();
         if (URLUtil.isNetworkUrl(url) && !activity.isEditorSite(url)) {
-            sheet.option("清除本站本地设置", R.drawable.browser_close, () -> clearSite(url));
+            sheet.option(R.string.browser_clear_site_settings, R.drawable.browser_close, () -> clearSite(url));
         }
         sheet.open();
     }
@@ -309,25 +319,26 @@ final class BrowserMenu {
     private void clearSite(String url) {
         Uri site = Uri.parse(url);
         String origin = site.getScheme() + "://" + site.getEncodedAuthority();
-        confirm("清除本站本地设置？", origin + "\n清除 localStorage 和本页 sessionStorage。保留 Cookie、数据库和本地文件。",
+        confirm(getString(R.string.browser_clear_site_confirm), getString(R.string.browser_clear_site_hint, origin),
                 () -> {
                     if (!Objects.equals(tab().url(), url) || activity.isEditorSite(url)) return;
                     tab().view.evaluateJavascript("if(location.origin===" + org.json.JSONObject.quote(origin)
                             + "){localStorage.clear();sessionStorage.clear();true}", result ->
-                            toast(Objects.equals("true", result) ? "已清除本站本地设置" : "无法清除本站本地设置"));
+                            toast(getString(Objects.equals("true", result) ? R.string.browser_site_settings_cleared
+                                    : R.string.browser_clear_site_failed)));
                 });
     }
 
     private void userAgent() {
-        EditText input = ui.input("留空使用系统默认值", settings.getString("agent", ""));
-        AlertDialog window = new AlertDialog.Builder(activity).setTitle("浏览器 User-Agent")
-                .setMessage("对所有移动版标签页生效。").setView(input)
-                .setPositiveButton("保存", null).setNegativeButton("取消", null).create();
+        EditText input = ui.input(getString(R.string.browser_user_agent_hint), settings.getString("agent", ""));
+        AlertDialog window = new AlertDialog.Builder(activity).setTitle(getString(R.string.browser_user_agent_title))
+                .setMessage(getString(R.string.browser_user_agent_scope)).setView(input)
+                .setPositiveButton(getString(R.string.action_save), null).setNegativeButton(getString(R.string.action_cancel), null).create();
         ui.present(window);
         window.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
             String value = input.getText().toString().trim();
             if (!value.matches("[ -~]*")) {
-                input.setError("仅支持可打印的 ASCII 字符");
+                input.setError(getString(R.string.browser_user_agent_invalid));
                 return;
             }
             settings.edit().putString("agent", value).apply();
@@ -338,14 +349,15 @@ final class BrowserMenu {
 
     private void zoom() {
         Sheet sheet = ui.new Sheet();
-        sheet.title("页面缩放", "完成", sheet::dismiss);
+        sheet.redraw = this::zoom;
+        sheet.title(getString(R.string.page_zoom), getString(R.string.action_done), sheet::dismiss);
         WebView view = tab().view;
         LinearLayout controls = ui.row();
-        controls.addView(ui.button("−  缩小", 0, () -> view.zoomBy(1f / 1.2f)), grow());
-        controls.addView(ui.button("＋  放大", 0, () -> view.zoomBy(1.2f)), grow());
+        controls.addView(ui.button(getString(R.string.browser_zoom_out), 0, () -> view.zoomBy(1f / 1.2f)), grow());
+        controls.addView(ui.button(getString(R.string.browser_zoom_in), 0, () -> view.zoomBy(1.2f)), grow());
         sheet.body.addView(controls);
         int percent = settings.getInt("textZoom", 100);
-        TextView scale = ui.text("浏览器文字 · " + percent + "%", 14, WHITE);
+        TextView scale = ui.text(getString(R.string.browser_text_size, percent), 14, WHITE);
         sheet.body.addView(scale);
         SeekBar slider = new SeekBar(activity);
         slider.setMin(10);
@@ -354,7 +366,7 @@ final class BrowserMenu {
         slider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar bar, int progress, boolean user) {
                 int value = progress * 5;
-                scale.setText("浏览器文字 · " + value + "%");
+                scale.setText(getString(R.string.browser_text_size, value));
                 settings.edit().putInt("textZoom", value).apply();
                 for (Tab tab : browser.list()) tab.view.getSettings().setTextZoom(value);
             }
@@ -362,7 +374,7 @@ final class BrowserMenu {
             @Override public void onStopTrackingTouch(SeekBar bar) {}
         });
         sheet.body.addView(slider, -1, activity.dp(48));
-        sheet.body.addView(ui.button("重置文字大小", 0, () -> slider.setProgress(20)));
+        sheet.body.addView(ui.button(getString(R.string.browser_reset_text_size), 0, () -> slider.setProgress(20)));
         sheet.open();
     }
 }

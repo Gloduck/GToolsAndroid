@@ -1,5 +1,7 @@
 package cn.mxecy.gtools;
 
+import static cn.mxecy.gtools.AppLanguage.getString;
+
 import android.app.AlertDialog;
 import android.app.Dialog;
 import android.content.ActivityNotFoundException;
@@ -28,6 +30,7 @@ import android.widget.SeekBar;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import java.util.Arrays;
 import java.util.Objects;
 
 /** 所有设置只在原生对话框中展示，编辑时不占用 WebView 的可用空间。 */
@@ -35,7 +38,7 @@ final class EditorSettings {
     private static final String ADDRESS = "address";
     private static final String DIRECTION = "orientation";
     private static final int ZOOM_STEP = 5;
-    private static final String[] MODES = {"跟随系统", "竖屏", "横屏"};
+    private static final String[] LANGUAGES = {"", "zh", "en"};
     private static final int[] ORIENTATIONS = {
             ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED,
             ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT,
@@ -51,7 +54,7 @@ final class EditorSettings {
         this.activity = activity;
         this.preferences = preferences;
         direction = preferences.getInt(DIRECTION, 0);
-        if (direction < 0 || direction >= MODES.length) direction = 0;
+        if (direction < 0 || direction >= ORIENTATIONS.length) direction = 0;
     }
 
     void start() {
@@ -71,22 +74,25 @@ final class EditorSettings {
     void showMenu(EditorAddress current) {
         Drawer drawer = new Drawer();
         drawer.items.addView(activity.browser.shortcut(drawer::dismiss));
-        drawer.section("编辑器");
-        drawer.action("编辑器地址", current.origin + current.path, () -> editAddress(current));
-        drawer.action("强制重新加载", "清除网页资源缓存并重新打开", this::confirmReload);
-        drawer.section("开发工具");
-        drawer.action("本地执行器", activity.local.summary(), activity::showExecutor);
-        drawer.action("调试工具", "网络请求 · 控制台", () -> activity.requests.show(activity));
-        drawer.action("运行时检测", "查看当前设备和编辑器支持的功能", activity::showRuntimeChecks);
-        drawer.action("后台运行", activity.tasks.summary(), activity.tasks::show);
-        drawer.section("显示");
-        drawer.action("屏幕方向", MODES[direction], this::chooseOrientation);
-        zoomDetail = drawer.action("页面缩放", zoom(current) + "%", () -> chooseZoom(current));
+        drawer.section(getString(R.string.editor_title));
+        drawer.action(getString(R.string.editor_address), current.origin + current.path, () -> editAddress(current));
+        drawer.action(getString(R.string.editor_force_reload), getString(R.string.editor_force_reload_hint), this::confirmReload);
+        drawer.section(getString(R.string.settings_developer_section));
+        drawer.action(getString(R.string.local_executor), activity.local.summary(), activity::showExecutor);
+        drawer.action(getString(R.string.debug_tools), getString(R.string.debug_tools_hint), () -> activity.requests.show(activity));
+        drawer.action(getString(R.string.runtime_checks), getString(R.string.runtime_checks_hint), activity::showRuntimeChecks);
+        drawer.action(getString(R.string.background_tasks), activity.tasks.summary(), activity.tasks::show);
+        drawer.section(getString(R.string.settings_display_section));
+        String[] languages = {getString(R.string.follow_system), "简体中文", "English"};
+        int language = Math.max(0, Arrays.asList(LANGUAGES).indexOf(AppLanguage.selected(activity)));
+        drawer.action(getString(R.string.app_language), languages[language], () -> chooseLanguage(languages, language));
+        drawer.action(getString(R.string.screen_orientation), orientations()[direction], this::chooseOrientation);
+        zoomDetail = drawer.action(getString(R.string.page_zoom), zoom(current) + "%", () -> chooseZoom(current));
         drawer.setOnDismissListener(ignored -> zoomDetail = null);
-        drawer.section("键盘");
-        drawer.action("外接键盘快捷键", ShortcutService.isConnected() ? "已启用" : "未启用", this::showKeyboardHelp);
-        drawer.section("应用");
-        drawer.action("退到后台", "保留当前页面", () -> activity.moveTaskToBack(true));
+        drawer.section(getString(R.string.settings_keyboard_section));
+        drawer.action(getString(R.string.keyboard_shortcuts), ShortcutService.isConnected() ? getString(R.string.status_enabled) : getString(R.string.status_disabled), this::showKeyboardHelp);
+        drawer.section(getString(R.string.settings_app_section));
+        drawer.action(getString(R.string.move_to_background), getString(R.string.keep_current_page), () -> activity.moveTaskToBack(true));
         drawer.show();
     }
 
@@ -108,11 +114,11 @@ final class EditorSettings {
             LinearLayout header = new LinearLayout(activity);
             header.setGravity(Gravity.CENTER_VERTICAL);
             header.setPadding(activity.dp(20), activity.dp(8), activity.dp(6), activity.dp(4));
-            TextView title = label("应用设置", 21, Color.WHITE);
+            TextView title = label(getString(R.string.app_settings), 21, Color.WHITE);
             title.setTypeface(Typeface.DEFAULT_BOLD);
             header.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
             Button close = new Button(activity, null, android.R.attr.borderlessButtonStyle);
-            close.setText("关闭");
+            close.setText(getString(R.string.action_close));
             close.setOnClickListener(v -> dismiss());
             header.addView(close);
             panel.addView(header);
@@ -177,23 +183,22 @@ final class EditorSettings {
     }
 
     private void showKeyboardHelp() {
-        new AlertDialog.Builder(activity).setTitle("外接键盘快捷键")
-                .setMessage("在系统无障碍设置中选择「GTools 外接键盘快捷键」即可开启或关闭。\n\n"
-                        + "该权限允许服务在系统处理前接收按键。仅在编辑器前台有焦点时请求过滤，把 Ctrl + S、Ctrl + P、Ctrl + Shift + F 等组合键交给网页。不读取屏幕内容，不记录或上传按键。部分系统保留键仍由安卓处理。")
-                .setPositiveButton("打开无障碍设置", (dialog, which) -> {
+        new AlertDialog.Builder(activity).setTitle(getString(R.string.keyboard_shortcuts))
+                .setMessage(getString(R.string.keyboard_accessibility_help))
+                .setPositiveButton(getString(R.string.keyboard_open_accessibility), (dialog, which) -> {
                     try {
                         activity.startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
                     } catch (ActivityNotFoundException unavailable) {
-                        Toast.makeText(activity, "请在系统设置中打开无障碍服务", Toast.LENGTH_LONG).show();
+                        Toast.makeText(activity, getString(R.string.keyboard_enable_service), Toast.LENGTH_LONG).show();
                     }
-                }).setNegativeButton("取消", null).show();
+                }).setNegativeButton(getString(R.string.action_cancel), null).show();
     }
 
     private void confirmReload() {
-        new AlertDialog.Builder(activity).setTitle("强制重新加载？")
-                .setMessage("当前任务将中断，未保存的修改可能丢失。将清除应用的网页资源缓存和当前站点的离线缓存。保留 Cookie、设置、会话记录和浏览器文件夹。")
-                .setNegativeButton("取消", null)
-                .setPositiveButton("重新加载", (dialog, which) -> activity.forceReload()).show();
+        new AlertDialog.Builder(activity).setTitle(getString(R.string.editor_reload_confirm))
+                .setMessage(getString(R.string.editor_reload_warning))
+                .setNegativeButton(getString(R.string.action_cancel), null)
+                .setPositiveButton(getString(R.string.editor_reload), (dialog, which) -> activity.forceReload()).show();
     }
 
     private String zoomKey(EditorAddress current) {
@@ -234,15 +239,15 @@ final class EditorSettings {
         bar.setMin(50 / ZOOM_STEP);
         bar.setMax(200 / ZOOM_STEP);
         bar.setProgress(initial / ZOOM_STEP);
-        row.addView(zoomButton("−", "缩小", () -> bar.incrementProgressBy(-1)));
+        row.addView(zoomButton("−", getString(R.string.editor_zoom_out), () -> bar.incrementProgressBy(-1)));
         row.addView(bar, new LinearLayout.LayoutParams(0, activity.dp(48), 1));
-        row.addView(zoomButton("+", "放大", () -> bar.incrementProgressBy(1)));
+        row.addView(zoomButton("+", getString(R.string.editor_zoom_in), () -> bar.incrementProgressBy(1)));
 
         AlertDialog dialog = new AlertDialog.Builder(activity)
-                .setTitle("页面缩放 · " + initial + "%")
+                .setTitle(getString(R.string.editor_zoom_percent, initial))
                 .setView(row)
-                .setNeutralButton("重置", null)
-                .setPositiveButton("完成", null)
+                .setNeutralButton(getString(R.string.action_reset), null)
+                .setPositiveButton(getString(R.string.action_done), null)
                 .setOnDismissListener(ignored -> zoomBar = null)
                 .create();
         bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
@@ -251,7 +256,7 @@ final class EditorSettings {
 
             @Override public void onProgressChanged(SeekBar slider, int progress, boolean fromUser) {
                 int percent = progress * ZOOM_STEP;
-                dialog.setTitle("页面缩放 · " + percent + "%");
+                dialog.setTitle(getString(R.string.editor_zoom_percent, percent));
                 activity.setPageZoom(percent);
                 if (!dragging) saveZoom(current, percent);
             }
@@ -281,14 +286,27 @@ final class EditorSettings {
         return button;
     }
 
+    private void chooseLanguage(String[] languages, int selected) {
+        new AlertDialog.Builder(activity).setTitle(getString(R.string.app_language))
+                .setSingleChoiceItems(languages, selected, (dialog, which) -> {
+                    dialog.dismiss();
+                    if (selected != which) AppLanguage.select(activity, LANGUAGES[which]);
+                }).setNegativeButton(getString(R.string.action_cancel), null).show();
+    }
+
+    private String[] orientations() {
+        return new String[]{getString(R.string.follow_system), getString(R.string.orientation_portrait),
+                getString(R.string.orientation_landscape)};
+    }
+
     private void chooseOrientation() {
-        new AlertDialog.Builder(activity).setTitle("屏幕方向")
-                .setSingleChoiceItems(MODES, direction, (dialog, which) -> {
+        new AlertDialog.Builder(activity).setTitle(getString(R.string.screen_orientation))
+                .setSingleChoiceItems(orientations(), direction, (dialog, which) -> {
                     dialog.dismiss();
                     direction = which;
                     preferences.edit().putInt(DIRECTION, which).apply();
                     activity.setRequestedOrientation(ORIENTATIONS[which]);
-                }).setNegativeButton("取消", null).show();
+                }).setNegativeButton(getString(R.string.action_cancel), null).show();
     }
 
     void editAddress(EditorAddress current) {
@@ -297,10 +315,10 @@ final class EditorSettings {
         content.setOrientation(LinearLayout.VERTICAL);
         content.setPadding(padding, padding / 2, padding, 0);
         TextView help = new TextView(activity);
-        help.setText("请输入可信的编辑器完整网址。网页可以读写你授权的目录。进入后按系统返回键可更改地址和屏幕方向。");
+        help.setText(getString(R.string.editor_address_help));
         content.addView(help);
         EditText input = new EditText(activity);
-        input.setHint("请输入完整网址");
+        input.setHint(getString(R.string.editor_address_hint));
         input.setTextSize(15);
         input.setSingleLine(true);
         input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
@@ -309,16 +327,16 @@ final class EditorSettings {
         input.setSelectAllOnFocus(true);
         content.addView(input);
         CheckBox remember = new CheckBox(activity);
-        remember.setText("记住地址，下次直接打开");
+        remember.setText(getString(R.string.editor_remember_address));
         remember.setChecked(current == null || preferences.contains(ADDRESS));
         content.addView(remember);
         ScrollView scroll = new ScrollView(activity);
         scroll.addView(content);
-        AlertDialog dialog = new AlertDialog.Builder(activity).setTitle("编辑器地址")
+        AlertDialog dialog = new AlertDialog.Builder(activity).setTitle(getString(R.string.editor_address))
                 .setView(scroll)
-                .setPositiveButton("打开", null)
-                .setNeutralButton("浏览器", (d, which) -> activity.browser.showSelected())
-                .setNegativeButton(current == null ? "退出" : "取消", (d, which) -> {
+                .setPositiveButton(getString(R.string.action_open), null)
+                .setNeutralButton(getString(R.string.browser_title), (d, which) -> activity.browser.showSelected())
+                .setNegativeButton(current == null ? getString(R.string.action_exit) : getString(R.string.action_cancel), (d, which) -> {
                     if (current == null) activity.finish();
                 })
                 .setOnCancelListener(d -> { if (current == null) activity.finish(); }).show();
@@ -331,7 +349,7 @@ final class EditorSettings {
         try {
             selected = EditorAddress.parse(input.getText().toString());
         } catch (IllegalArgumentException error) {
-            input.setError("请填写完整 HTTPS 网址。HTTP 仅支持 localhost 和 127.0.0.1。");
+            input.setError(getString(R.string.editor_invalid_address));
             return;
         }
         boolean changed = current != null && !Objects.equals(selected.url, current.url);
@@ -348,9 +366,9 @@ final class EditorSettings {
             open.run();
             return;
         }
-        new AlertDialog.Builder(activity).setTitle("切换编辑器？")
-                .setMessage("将关闭当前页面，未保存的修改和正在运行的任务可能丢失。不同站点的最近目录和浏览器文件夹分别保存。")
-                .setNegativeButton("取消", null)
-                .setPositiveButton("切换", (d, which) -> open.run()).show();
+        new AlertDialog.Builder(activity).setTitle(getString(R.string.editor_switch_confirm))
+                .setMessage(getString(R.string.editor_switch_warning))
+                .setNegativeButton(getString(R.string.action_cancel), null)
+                .setPositiveButton(getString(R.string.action_switch), (d, which) -> open.run()).show();
     }
 }

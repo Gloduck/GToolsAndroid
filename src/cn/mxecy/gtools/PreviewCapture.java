@@ -1,5 +1,7 @@
 package cn.mxecy.gtools;
 
+import static cn.mxecy.gtools.AppLanguage.getString;
+
 import android.app.AlertDialog;
 import android.graphics.Bitmap;
 import android.graphics.Color;
@@ -43,12 +45,12 @@ final class PreviewCapture {
     private Reply releasing;
     private Runnable takeFrame;
     private Window pendingWindow;
-    private final Runnable timeout = () -> fail(pending, "等待 WebView 提交画面超时或页面已关闭");
+    private final Runnable timeout = () -> fail(pending, getString(R.string.preview_webview_timeout));
     private PopupWindow still;
     private Rect previewArea;
     private int markerLeft;
     private final Runnable dismiss = () -> {
-        if (releasing == null && pending != null) fail(pending, "预览帧已超时");
+        if (releasing == null && pending != null) fail(pending, getString(R.string.preview_timeout));
         finishRelease();
     };
 
@@ -67,12 +69,12 @@ final class PreviewCapture {
             else removeStill();
             display = PreviewDisplay.open(activity, view, () -> setBackground(false));
             if (display == null) {
-                if (pending != null) fail(pending, "后台预览窗口不可用");
+                if (pending != null) fail(pending, getString(R.string.preview_background_unavailable));
                 finishRelease();
                 return;
             }
         } else if (!enabled && display != null) {
-            if (pending != null) fail(pending, "预览窗口切换中");
+            if (pending != null) fail(pending, getString(R.string.preview_changing_window));
             // 已经临时显示预览时，先在原窗口提交恢复后的页面，再挂回前台。
             if (previewArea == null || display.window() == null) finishRelease();
         }
@@ -85,7 +87,7 @@ final class PreviewCapture {
     }
 
     void stop() {
-        if (pending != null) fail(pending, "预览共享已停止");
+        if (pending != null) fail(pending, getString(R.string.preview_sharing_stopped));
         token = null;
         background = false;
         recycleCapture();
@@ -105,34 +107,34 @@ final class PreviewCapture {
             else reply.success(true);
         } else if ("preview.start".equals(op) && prompt == null && token == null) {
             if (activity.editorVisible()) requestPermission(reply);
-            else reply.error("NotAllowedError", "请先返回编辑器");
+            else reply.error("NotAllowedError", getString(R.string.preview_return_to_editor));
         } else if (!authorized || pending != null) {
-            reply.error("NotAllowedError", "请重新共享预览");
+            reply.error("NotAllowedError", getString(R.string.preview_share_again));
         } else if (!activity.started() && display == null) {
-            reply.error("NotAllowedError", "请先返回编辑器");
+            reply.error("NotAllowedError", getString(R.string.preview_return_to_editor));
         } else if ("preview.hold".equals(op) && (previewArea == null || releasing != null)) {
             begin(reply, () -> hold(args, reply));
         } else if ("preview.frame".equals(op) && previewArea != null && releasing == null) {
             begin(reply, () -> captureFrame(args.optInt("color", -1), reply));
         } else {
-            reply.error("NotReadableError", "预览尚未就绪");
+            reply.error("NotReadableError", getString(R.string.preview_not_ready));
         }
     }
 
     private void requestPermission(Reply reply) {
-        prompt = new AlertDialog.Builder(activity).setTitle("允许 AI 截取本次预览？")
-                .setMessage("编辑器可按需截取当前预览并发送给 AI，切到后台后也可继续。停止共享或关闭预览即可撤销。")
-                .setPositiveButton("允许", (dialog, which) -> {
+        prompt = new AlertDialog.Builder(activity).setTitle(getString(R.string.preview_permission))
+                .setMessage(getString(R.string.preview_permission_help))
+                .setPositiveButton(getString(R.string.action_allow), (dialog, which) -> {
                     token = UUID.randomUUID().toString();
                     reply.success(token);
                 })
-                .setNegativeButton("取消", (dialog, which) -> dialog.cancel())
-                .setOnCancelListener(dialog -> reply.error("NotAllowedError", "已取消预览共享"))
+                .setNegativeButton(getString(R.string.action_cancel), (dialog, which) -> dialog.cancel())
+                .setOnCancelListener(dialog -> reply.error("NotAllowedError", getString(R.string.preview_sharing_canceled)))
                 .setOnDismissListener(dialog -> prompt = null).show();
     }
 
     private void releaseStill(boolean read, Reply reply) {
-        if (pending != null) fail(pending, "截图已取消");
+        if (pending != null) fail(pending, getString(R.string.preview_capture_canceled));
         if (releasing != null) {
             reply.success(true);
             return;
@@ -140,7 +142,7 @@ final class PreviewCapture {
         if (!read) recycleCapture();
         if (read && captured == null) {
             finishRelease();
-            reply.error("NotReadableError", "预览帧已失效");
+            reply.error("NotReadableError", getString(R.string.preview_frame_expired));
             return;
         }
         releasing = reply;
@@ -189,7 +191,7 @@ final class PreviewCapture {
         markerLeft = args.optInt("markerLeft", -1);
         if (markerLeft < 0 || area.left - markerLeft < 6 || area.top < 0 || area.isEmpty()
                 || (long) (area.right - markerLeft) * area.height() > MAX_FRAME_PIXELS) {
-            fail(reply, "预览区域无效或过大");
+            fail(reply, getString(R.string.preview_invalid_area));
             return;
         }
         // 私有显示器不向用户展示，无需再复制一张静帧遮盖页面。
@@ -201,10 +203,10 @@ final class PreviewCapture {
         int edge = (int) Math.ceil(view.getResources().getDisplayMetrics().density);
         Rect band = windowRect(Math.max(0, markerLeft - edge), Math.max(0, area.top - edge),
                 Math.min(width, area.right + edge), Math.min(height, area.bottom + edge));
-        copyWindow(band, reply, "窗口暂时无法取帧", (result, pixels) -> {
+        copyWindow(band, reply, getString(R.string.preview_frame_unavailable), (result, pixels) -> {
             if (result != PixelCopy.SUCCESS || width != view.getWidth() || height != view.getHeight()) {
                 pixels.recycle();
-                fail(reply, "无法保留当前画面");
+                fail(reply, getString(R.string.preview_hold_failed));
                 return;
             }
             showStill(area, band, pixels, reply);
@@ -317,22 +319,22 @@ final class PreviewCapture {
 
     private void captureFrame(int color, Reply reply) {
         if (color < 0) {
-            fail(reply, "预览尚未就绪");
+            fail(reply, getString(R.string.preview_not_ready));
             return;
         }
         Window window = pendingWindow;
         afterWebFrame(() -> {
             if (pending != reply || window != pendingWindow) return;
             if (previewArea == null) {
-                fail(reply, "窗口已切换");
+                fail(reply, getString(R.string.preview_window_changed));
                 return;
             }
             Rect area = previewArea;
             Rect source = windowRect(markerLeft, area.top, area.right, area.bottom);
-            copyWindow(source, reply, "窗口暂时无法取帧，或取帧区域无效", (result, pixels) -> {
+            copyWindow(source, reply, getString(R.string.preview_invalid_frame), (result, pixels) -> {
                 String reason = null;
-                if (result != PixelCopy.SUCCESS) reason = "PixelCopy 错误码 " + result;
-                else if (!matchesMarker(pixels.getPixel(3, pixels.getHeight() / 2), color)) reason = "预览帧校验色标不匹配";
+                if (result != PixelCopy.SUCCESS) reason = getString(R.string.preview_pixelcopy_error, result);
+                else if (!matchesMarker(pixels.getPixel(3, pixels.getHeight() / 2), color)) reason = getString(R.string.preview_marker_mismatch);
                 if (reason != null) {
                     pixels.recycle();
                     fail(reply, reason);
@@ -360,7 +362,7 @@ final class PreviewCapture {
             if (preview.compress(Bitmap.CompressFormat.PNG, 100, png) && Objects.equals(authorization, token)) {
                 reply.success(Base64.encodeToString(png.toByteArray(), Base64.NO_WRAP));
             } else {
-                reply.error("AbortError", "截图已取消");
+                reply.error("AbortError", getString(R.string.preview_capture_canceled));
             }
         } finally {
             preview.recycle();

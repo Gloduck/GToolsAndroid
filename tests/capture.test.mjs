@@ -81,7 +81,7 @@ function setup(onFrame, onHold, onRelease) {
             if (args.read === true) return onRelease ? onRelease() : 'image';
         }
         return 'value';
-    });
+    }, {});
     Object.defineProperty(globalThis, 'navigator', {value: navigator, configurable: true});
     Object.assign(globalThis, {document, CropTarget: window.CropTarget});
     return {frame, pane, calls, drawn, viewport: window.visualViewport, capture: createPreviewCapture(() => frame, () => {})};
