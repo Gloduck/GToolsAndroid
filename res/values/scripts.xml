@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="browser_user_scripts">Userscripts</string>
+    <string name="script_active_on_page">Running on this page</string>
+    <string name="script_installed">Installed scripts</string>
+    <string name="script_add">＋ Add</string>
+    <string name="script_add_url">Install from URL</string>
+    <string name="script_add_file">Install from file</string>
+    <string name="script_create">New script</string>
+    <string name="script_default_name">My script</string>
+    <string name="script_edit">Edit script</string>
+    <string name="script_check_update">Check for updates</string>
+    <string name="script_up_to_date">This script is up to date</string>
+    <string name="script_loading">Loading script…</string>
+    <string name="script_saving">Saving…</string>
+    <string name="script_download_failed">Could not download the script</string>
+    <string name="script_invalid">Check the UserScript header and script name</string>
+    <string name="script_duplicate">Another script has this name and namespace</string>
+    <string name="script_install">Install</string>
+    <string name="script_install_title">Install userscript?</string>
+    <string name="script_replace">Replace</string>
+    <string name="script_replace_title">Replace installed script?</string>
+    <string name="script_delete_title">Delete this script?</string>
+    <string name="script_source_url">Source\n%1$s</string>
+    <string name="script_scope">Runs on\n%1$s</string>
+    <string name="script_all_sites">All sites</string>
+    <string name="script_trust_hint">Scripts can read and change matching pages. Only install scripts you trust.</string>
+    <string name="script_reload_hint">Reload open tabs to apply changes</string>
+</resources>

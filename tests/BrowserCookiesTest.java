@@ -20,6 +20,12 @@ public final class BrowserCookiesTest {
                 "partition=demo; domain=shop.example.org; path=/; secure; partitioned",
                 "no-name; domain=shop.example.org; path=/"));
         equal(2, page.entries.size());
+        Cookie parent = BrowserCookies.parse("theme=dummy==; Domain=.example.org; Path=/; HttpOnly; Secure");
+        equal(".example.org", parent.domain);
+        equal(true, parent.httpOnly);
+        equal(true, parent.secure);
+        equal(null, page.find("theme", parent.domain, parent.path));
+        equal("theme=; Max-Age=0; Path=/; Domain=.example.org; Secure; HttpOnly", BrowserCookies.header(parent, null));
         Cookie root = page.entries.get(0);
         equal(null, root.expires);
         equal("theme=; Max-Age=0; Path=/; Secure; HttpOnly; SameSite=Strict", BrowserCookies.header(root, null));

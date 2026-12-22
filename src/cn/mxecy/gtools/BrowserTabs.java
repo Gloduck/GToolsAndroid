@@ -81,6 +81,7 @@ final class BrowserTabs {
     private final List<Tab> tabs = new ArrayList<>();
     private final BrowserPanel panel;
     private final BrowserLibrary library;
+    private UserScripts scripts;
     final SharedPreferences settings;
     private BrowserAutomation automation;
     private PreviewDisplay backgroundDisplay;
@@ -110,6 +111,12 @@ final class BrowserTabs {
         layout.addView(host, 0);
         foreground(false);
         layoutChanged();
+    }
+
+    // 只使用编辑器时无需加载浏览器脚本及依赖。
+    UserScripts scripts() {
+        if (scripts == null) scripts = new UserScripts(activity, this);
+        return scripts;
     }
 
     List<Tab> list() { return Collections.unmodifiableList(tabs); }
@@ -189,11 +196,20 @@ final class BrowserTabs {
         else show(selected);
     }
 
+    boolean offerScript(String url) {
+        if (!allowedUrl(url)) return false;
+        String path = Uri.parse(url).getLastPathSegment();
+        if (path == null || !path.endsWith(".user.js")) return false;
+        panel.menu.scripts.install(url);
+        return true;
+    }
+
     void openManual(String url) {
         if (url != null && !allowedUrl(url)) {
             panel.menu.unsupported();
             return;
         }
+        if (url != null && offerScript(url)) return;
         open(url, true);
     }
 
@@ -218,10 +234,11 @@ final class BrowserTabs {
         web.setUseWideViewPort(true);
         web.setLoadWithOverviewMode(true);
         applySettings(tab);
+        scripts().attach(tab);
         view.setWebViewClient(new Client(tab));
         view.setWebChromeClient(new Chrome(tab));
         view.setDownloadListener((link, userAgent, disposition, mime, size) -> {
-            if (view == currentView()) panel.menu.confirmDownload(link, disposition, mime);
+            if (view == currentView() && !offerScript(link)) panel.menu.confirmDownload(link, disposition, mime);
         });
         view.setOnLongClickListener(ignored -> longPress(view));
         view.setFocusable(false);
@@ -336,6 +353,7 @@ final class BrowserTabs {
     }
 
     private void dispose(Tab tab) {
+        scripts.detach(tab);
         tab.view.setWebChromeClient(null);
         tab.view.setWebViewClient(new WebViewClient());
         pages.removeView(tab.view);
@@ -354,6 +372,7 @@ final class BrowserTabs {
     void destroy() {
         closeAll();
         panel.dismiss();
+        if (scripts != null) scripts.close();
         library.close();
     }
 
@@ -426,6 +445,7 @@ final class BrowserTabs {
         @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
             if (!request.isForMainFrame()) return false;
             String link = request.getUrl().toString();
+            if (view == currentView() && offerScript(link)) return true;
             if (allowedUrl(link) || BLANK.equals(link) || link.startsWith("blob:")) return false;
             if (URLUtil.isNetworkUrl(link)) {
                 if (view == currentView()) panel.menu.unsupported();
@@ -438,6 +458,7 @@ final class BrowserTabs {
         @Override public void onPageStarted(WebView view, String url, Bitmap icon) {
             if (firstUrl != null && BLANK.equals(url)) return;
             firstUrl = null;
+            scripts.navigating(tab);
             tab.revision++;
             tab.loadingUrl = url;
             tab.error = null;

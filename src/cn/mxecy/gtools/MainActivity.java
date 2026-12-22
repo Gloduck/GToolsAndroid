@@ -363,10 +363,13 @@ public final class MainActivity extends Activity {
     }
 
     boolean chooseBrowserFile(ValueCallback<Uri[]> callback, WebChromeClient.FileChooserParams params) {
+        return chooseFile(callback, params.getMode() == WebChromeClient.FileChooserParams.MODE_OPEN_MULTIPLE);
+    }
+
+    boolean chooseFile(ValueCallback<Uri[]> callback, boolean multiple) {
         if (attachments != null) return false;
         Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
-                .setType("*/*").putExtra(Intent.EXTRA_ALLOW_MULTIPLE,
-                        params.getMode() == WebChromeClient.FileChooserParams.MODE_OPEN_MULTIPLE);
+                .setType("*/*").putExtra(Intent.EXTRA_ALLOW_MULTIPLE, multiple);
         try {
             startActivityForResult(intent, ATTACHMENTS);
             attachments = callback;

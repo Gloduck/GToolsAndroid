@@ -33,10 +33,16 @@ if "$test_mode"; then
     export LC_ALL=C.UTF-8
     javac --release 8 -encoding UTF-8 -d /tmp \
       src/cn/mxecy/gtools/EditorAddress.java tests/EditorAddressTest.java \
+      src/cn/mxecy/gtools/BrowserCookies.java tests/BrowserCookiesTest.java \
+      src/cn/mxecy/gtools/ScriptFiles.java tests/ScriptFilesTest.java \
+      src/cn/mxecy/gtools/UserScript.java tests/UserScriptTest.java \
       src/cn/mxecy/gtools/WorkingDirectories.java tests/WorkingDirectoriesTest.java
     java -cp /tmp cn.mxecy.gtools.EditorAddressTest
     java -cp /tmp cn.mxecy.gtools.WorkingDirectoriesTest
-    echo "Editor address and working directory tests passed"
+    java -cp /tmp cn.mxecy.gtools.BrowserCookiesTest
+    java -cp /tmp cn.mxecy.gtools.ScriptFilesTest
+    java -cp /tmp cn.mxecy.gtools.UserScriptTest
+    echo "Editor address, working directory, cookie and userscript tests passed"
     node --test tests/*.test.mjs'
 fi
 mkdir -p out

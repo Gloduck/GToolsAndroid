@@ -431,7 +431,7 @@ final class BrowserPanel {
                 return;
             }
             sheet.dismiss();
-            tab().view.loadUrl(url);
+            if (!browser.offerScript(url)) tab().view.loadUrl(url);
         };
         input.setOnEditorActionListener((v, id, event) -> { go.run(); return true; });
         LinearLayout line = row();

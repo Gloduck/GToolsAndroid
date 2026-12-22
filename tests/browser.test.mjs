@@ -88,7 +88,7 @@ test('网页工具通过同一连接列举已有页、后台新建和显示网�
     const connected = window.gtoolsBrowserConnect(true);
     reply(calls[0]);
     await connected;
-    const run = (name, args) => runBrowserTool(name, args, null, [], window.gtoolsBrowser);
+    const run = (name, args) => runBrowserTool(name, args, null, [], {call: window.gtoolsBrowser});
     const listed = run('browser_tabs', {action: 'list'});
     assert.deepEqual(calls[1].args, {action: 'list'});
     reply(calls[1], [{tab_id: 'manual'}]);
@@ -126,7 +126,7 @@ test('应用切换语言后，已连接的浏览器会话保留并使用新提�
 test('后台新标签已提交文档但尚未布局时，截图等视口就绪后再取帧', async () => {
     const calls = [];
     const images = [];
-    const result = await runBrowserTool('browser_screenshot', {tab_id: 'hidden'}, null, images, async (op, args) => {
+    const call = async (op, args) => {
         calls.push(op);
         assert.equal(args.tab_id, 'hidden');
         if (op === 'state') {
@@ -136,7 +136,8 @@ test('后台新标签已提交文档但尚未布局时，截图等视口就绪�
         if (op === 'evaluate') return {width: 360, height: 652};
         if (op === 'screenshot') return {width: 720, height: 1304, data: 'png'};
         assert.fail(op);
-    });
+    };
+    const result = await runBrowserTool('browser_screenshot', {tab_id: 'hidden'}, null, images, {call});
     assert.deepEqual(calls, ['state', 'state', 'evaluate', 'screenshot']);
     assert.deepEqual(result.viewport_css, {width: 360, height: 652});
     assert.equal(images.length, 1);

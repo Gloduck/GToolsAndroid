@@ -40,6 +40,7 @@ final class BrowserMenu {
     private final BrowserLibrary library;
     private final BrowserPanel ui;
     private final SharedPreferences settings;
+    final UserScriptMenu scripts;
 
     BrowserMenu(MainActivity activity, BrowserTabs browser, BrowserLibrary library, BrowserPanel ui) {
         this.activity = activity;
@@ -47,6 +48,7 @@ final class BrowserMenu {
         this.library = library;
         this.ui = ui;
         settings = browser.settings;
+        scripts = new UserScriptMenu(activity, browser, ui);
     }
 
     private Tab tab() { return browser.selected(); }
@@ -66,6 +68,7 @@ final class BrowserMenu {
         sheet.option(R.string.browser_bookmarks, R.drawable.browser_star, () -> entries(true));
         sheet.option(R.string.browser_history, R.drawable.browser_history, () -> entries(false));
         sheet.option(R.string.browser_downloads, R.drawable.browser_down, () -> start(new Intent(DownloadManager.ACTION_VIEW_DOWNLOADS)));
+        sheet.option(R.string.browser_user_scripts, R.drawable.browser_code, scripts::open);
         sheet.option(R.string.browser_find_on_page, R.drawable.browser_search, ui::find);
         sheet.option(R.string.browser_copy_or_share_link, R.drawable.browser_link, this::share);
         sheet.option(tab().desktop ? R.string.browser_mobile_site : R.string.browser_desktop_site, R.drawable.browser_terminal, () -> {
@@ -119,7 +122,7 @@ final class BrowserMenu {
         list.setOnItemClickListener((parent, v, index, id) -> {
             Entry entry = adapter.getItem(index);
             ui.dismiss();
-            tab().view.loadUrl(entry.url);
+            if (!browser.offerScript(entry.url)) tab().view.loadUrl(entry.url);
         });
         list.setOnItemLongClickListener((parent, v, index, id) -> {
             Entry entry = adapter.getItem(index);

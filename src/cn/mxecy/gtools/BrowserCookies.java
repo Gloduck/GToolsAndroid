@@ -80,7 +80,11 @@ final class BrowserCookies {
         this.host = host;
         this.pagePath = pagePath.isEmpty() ? "/" : pagePath;
         this.https = https;
-        for (String header : headers) read(header);
+        for (String header : headers) {
+            Cookie cookie = parse(header);
+            if (cookie != null && (Objects.equals(host, cookie.domain) || Objects.equals("." + host, cookie.domain))
+                    && matchesPath(cookie.path)) entries.add(cookie);
+        }
     }
 
     private boolean matchesPath(String path) {
@@ -89,12 +93,12 @@ final class BrowserCookies {
     }
 
     // WebView 返回 Set-Cookie 格式，只提取名称和属性，值不进入结果对象。
-    private void read(String header) {
+    static Cookie parse(String header) {
         int separator = header.indexOf(';');
         int equals = header.indexOf('=');
-        if (equals <= 0 || equals >= separator) return;
+        if (equals <= 0 || equals >= separator) return null;
         String name = header.substring(0, equals);
-        if (!NAME.matcher(name).matches()) return;
+        if (!NAME.matcher(name).matches()) return null;
         String domain = null, path = null, sameSite = null;
         boolean secure = false, httpOnly = false;
         Long expires = null;
@@ -103,7 +107,7 @@ final class BrowserCookies {
             String key = (split < 0 ? item : item.substring(0, split)).trim().toLowerCase(Locale.ROOT);
             String value = item.substring(split + 1).trim();
             switch (key) {
-                case "partitioned": return;
+                case "partitioned": return null;
                 case "domain": domain = value; break;
                 case "path": path = value; break;
                 case "secure": secure = true; break;
@@ -116,9 +120,8 @@ final class BrowserCookies {
                     break;
             }
         }
-        if ((Objects.equals(host, domain) || Objects.equals("." + host, domain)) && path != null && matchesPath(path)) {
-            entries.add(new Cookie(name, domain, path, secure, httpOnly, sameSite, expires));
-        }
+        if (domain == null || path == null) return null;
+        return new Cookie(name, domain, path, secure, httpOnly, sameSite, expires);
     }
 
     Cookie find(String name, String domain, String path) {

@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="browser_user_scripts">用户脚本</string>
+    <string name="script_active_on_page">当前网页运行中</string>
+    <string name="script_installed">已安装脚本</string>
+    <string name="script_add">＋ 添加</string>
+    <string name="script_add_url">从网址安装</string>
+    <string name="script_add_file">从文件安装</string>
+    <string name="script_create">新建脚本</string>
+    <string name="script_default_name">我的脚本</string>
+    <string name="script_edit">编辑脚本</string>
+    <string name="script_check_update">检查更新</string>
+    <string name="script_up_to_date">已是最新版本</string>
+    <string name="script_loading">正在加载脚本…</string>
+    <string name="script_saving">正在保存…</string>
+    <string name="script_download_failed">脚本下载失败</string>
+    <string name="script_invalid">请检查 UserScript 声明和脚本名称</string>
+    <string name="script_duplicate">已有同名且命名空间相同的脚本</string>
+    <string name="script_install">安装</string>
+    <string name="script_install_title">安装用户脚本？</string>
+    <string name="script_replace">替换</string>
+    <string name="script_replace_title">替换已安装的脚本？</string>
+    <string name="script_delete_title">删除此脚本？</string>
+    <string name="script_source_url">来源\n%1$s</string>
+    <string name="script_scope">生效范围\n%1$s</string>
+    <string name="script_all_sites">所有网站</string>
+    <string name="script_trust_hint">脚本可以读取和修改匹配的网页，请仅安装可信脚本。</string>
+    <string name="script_reload_hint">已打开的网页刷新后生效</string>
+</resources>
