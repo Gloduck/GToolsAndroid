@@ -70,13 +70,11 @@ final class ExecutorEngine implements Closeable {
     }
 
     private byte[] read(String url, int max) throws IOException {
-        // 不随跳转切换代码来源，不带 WebView 的登录凭据。
         HttpURLConnection http = (HttpURLConnection) new URL(url).openConnection();
         loading = http;
         try {
             http.setConnectTimeout(10000);
             http.setReadTimeout(15000);
-            http.setInstanceFollowRedirects(false);
             http.setUseCaches(false);
             http.setRequestProperty("Cache-Control", "no-cache");
             checkRunning();
