@@ -81,15 +81,18 @@ final class BrowserMenu {
     }
 
     String resolve(String value) {
-        String host = value.split("[/?#]", 2)[0];
         String url = value;
         if (!URLUtil.isNetworkUrl(value)) {
-            boolean local = host.matches("(?i)(localhost|127\\.0\\.0\\.1)(:\\d+)?");
             if (value.contains("://")) return null;
-            if (!local && (value.matches(".*\\s.*") || !host.contains("."))) {
+            Uri address = Uri.parse("http://" + value);
+            String host = address.getHost();
+            int port = address.getPort();
+            if (value.matches(".*\\s.*") || host == null
+                    || (!host.contains(".") && !host.contains(":") && port < 0)) {
                 return SEARCH[settings.getInt("engine", 0)] + Uri.encode(value);
             }
-            url = (local ? "http://" : "https://") + value;
+            boolean domain = host.contains(".") && !host.matches("[0-9.]+");
+            url = (domain || port == 443 ? "https://" : "http://") + value;
         }
         return BrowserTabs.allowedUrl(url) ? Uri.parse(url).normalizeScheme().toString() : null;
     }
