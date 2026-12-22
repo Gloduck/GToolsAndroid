@@ -140,7 +140,7 @@ final class ScriptRequest {
         String method = options.optString("method", "GET").toUpperCase(Locale.ROOT);
         JSONObject headers = options.optJSONObject("headers");
         for (int redirects = 0; redirects <= 10; redirects++) {
-            if (!BrowserTabs.allowedUrl(target.toString())) throw new IOException(getString(R.string.browser_complete_url_required));
+            if (!BrowserTabs.allowedUrl(target.toString())) throw new IOException(getString(R.string.web_url_required));
             if (script != null && !script.canConnect(origin, target.getHost())) {
                 throw new IOException("Missing @connect " + target.getHost());
             }

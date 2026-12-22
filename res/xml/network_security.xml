@@ -1,8 +1,3 @@
 <network-security-config>
-    <base-config cleartextTrafficPermitted="false"/>
-    <!-- 编辑器可连接用户另外启动的本机执行器。 -->
-    <domain-config cleartextTrafficPermitted="true">
-        <domain>localhost</domain>
-        <domain>127.0.0.1</domain>
-    </domain-config>
+    <base-config cleartextTrafficPermitted="true"/>
 </network-security-config>

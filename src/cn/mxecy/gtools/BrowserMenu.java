@@ -184,7 +184,7 @@ final class BrowserMenu {
         window.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
             String url = address.getText().toString().trim();
             if (!BrowserTabs.allowedUrl(url)) {
-                address.setError(getString(R.string.browser_complete_url_required));
+                address.setError(getString(R.string.web_url_required));
                 return;
             }
             String name = title.getText().toString().trim();
@@ -249,7 +249,7 @@ final class BrowserMenu {
 
     void confirmDownload(String link, String disposition, String mime) {
         if (!BrowserTabs.allowedUrl(link)) {
-            toast(getString(R.string.browser_download_url_required));
+            toast(getString(R.string.web_url_required));
             return;
         }
         String name = URLUtil.guessFileName(link, disposition, mime).replace('/', '_').replace('\\', '_');
@@ -271,7 +271,7 @@ final class BrowserMenu {
     }
 
     void unsupported() {
-        toast(getString(R.string.browser_unsupported_url));
+        toast(getString(R.string.web_url_required));
     }
 
     private void toast(String message) {

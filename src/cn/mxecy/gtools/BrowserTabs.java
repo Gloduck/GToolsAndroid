@@ -30,7 +30,6 @@ import android.widget.FrameLayout;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
-import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 
@@ -178,13 +177,10 @@ final class BrowserTabs {
         ensureDisplay();
     }
 
-    // 与应用 network_security.xml 的明文访问范围保持一致。
     static boolean allowedUrl(String value) {
         if (!URLUtil.isNetworkUrl(value) || value.indexOf('\\') >= 0) return false;
         Uri uri = Uri.parse(value);
-        String host = uri.getHost();
-        if (TextUtils.isEmpty(host) || uri.getUserInfo() != null) return false;
-        return URLUtil.isHttpsUrl(value) || "localhost".equalsIgnoreCase(host) || Objects.equals("127.0.0.1", host);
+        return !TextUtils.isEmpty(uri.getHost()) && uri.getUserInfo() == null;
     }
 
     boolean shared(Tab tab) {

@@ -20,7 +20,6 @@
     <string name="browser_close_all_tabs">Close all tabs</string>
     <string name="browser_close_all_tabs_confirm">Close all tabs?</string>
     <string name="browser_unsaved_changes_lost">Unsaved changes on these pages will be lost.</string>
-    <string name="browser_url_required">Use HTTPS or a local HTTP address</string>
     <string name="browser_go">Go</string>
     <string name="browser_find_on_page">Find in page</string>
     <string name="browser_previous_match">Previous match</string>
@@ -48,7 +47,6 @@
     <string name="browser_no_history">No browsing history</string>
     <string name="browser_bookmark_name">Name</string>
     <string name="browser_bookmark_url">URL</string>
-    <string name="browser_complete_url_required">Enter a full URL</string>
     <string name="browser_bookmark_saved">Bookmark saved</string>
     <string name="browser_no_app_available">No app available</string>
     <string name="browser_copied">Copied</string>
@@ -63,11 +61,9 @@
     <string name="browser_copy_image_url">Copy image address</string>
     <string name="browser_save_image">Save image</string>
     <string name="browser_open_other_app_confirm">Open with another app?</string>
-    <string name="browser_download_url_required">Downloads require HTTPS or a local HTTP link</string>
     <string name="browser_download_confirm">Download file?</string>
     <string name="browser_download_queued">Added to downloads</string>
     <string name="browser_download_failed">Could not start download</string>
-    <string name="browser_unsupported_url">Use HTTPS. HTTP is only available for localhost and 127.0.0.1.</string>
     <string name="browser_engine_bing">Bing</string>
     <string name="browser_engine_baidu">Baidu</string>
     <string name="browser_search_engine">Search engine · %1$s</string>

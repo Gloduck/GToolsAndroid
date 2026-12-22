@@ -58,7 +58,7 @@
     <string name="editor_address_help">请输入可信的编辑器完整网址。网页可以读写你授权的目录。进入后按系统返回键可更改地址和屏幕方向。</string>
     <string name="editor_address_hint">请输入完整网址</string>
     <string name="editor_remember_address">记住地址，下次直接打开</string>
-    <string name="editor_invalid_address">请填写完整 HTTPS 网址。HTTP 仅支持 localhost 和 127.0.0.1。</string>
+    <string name="web_url_required">请填写完整的 HTTP 或 HTTPS 网址</string>
     <string name="editor_switch_confirm">切换编辑器？</string>
     <string name="editor_switch_warning">将关闭当前页面，未保存的修改和正在运行的任务可能丢失。不同站点的最近目录和浏览器文件夹分别保存。</string>
     <string name="editor_open_first">请先打开编辑器</string>

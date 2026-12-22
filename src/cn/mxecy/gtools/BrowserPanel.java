@@ -427,7 +427,7 @@ final class BrowserPanel {
             if (value.isEmpty()) return;
             String url = menu.resolve(value);
             if (url == null) {
-                input.setError(getString(R.string.browser_url_required));
+                input.setError(getString(R.string.web_url_required));
                 return;
             }
             sheet.dismiss();

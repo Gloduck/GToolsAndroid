@@ -349,7 +349,7 @@ final class EditorSettings {
         try {
             selected = EditorAddress.parse(input.getText().toString());
         } catch (IllegalArgumentException error) {
-            input.setError(getString(R.string.editor_invalid_address));
+            input.setError(getString(R.string.web_url_required));
             return;
         }
         boolean changed = current != null && !Objects.equals(selected.url, current.url);

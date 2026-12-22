@@ -145,7 +145,7 @@ final class UserScriptMenu {
         window.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
             String url = input.getText().toString().trim();
             if (BrowserTabs.allowedUrl(url)) install(url);
-            else input.setError(getString(R.string.browser_url_required));
+            else input.setError(getString(R.string.web_url_required));
         });
     }
 

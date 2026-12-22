@@ -37,24 +37,21 @@ final class EditorAddress {
 
         String scheme = uri.getScheme();
         boolean secure = "https".equalsIgnoreCase(scheme);
-        boolean local = "http".equalsIgnoreCase(scheme);
-        if (!secure && !local) throw new IllegalArgumentException();
-        int colon = authority.lastIndexOf(':');
-        String domain = colon < 0 ? authority : authority.substring(0, colon);
-        String host = IDN.toASCII(domain, IDN.USE_STD3_ASCII_RULES).toLowerCase(Locale.ROOT);
-        if (host.isEmpty() || host.endsWith(".") || host.length() > 253
-                || (local && !"localhost".equals(host) && !"127.0.0.1".equals(host))) {
+        if (!secure && !"http".equalsIgnoreCase(scheme)) throw new IllegalArgumentException();
+        // 端口与 IPv6 方括号交给 URI 解析，国际化域名先转为 ASCII。
+        if (uri.getHost() == null) {
+            String domain = authority.split(":", 2)[0];
+            String ascii = IDN.toASCII(domain, IDN.USE_STD3_ASCII_RULES);
+            uri = URI.create(scheme + "://" + ascii + authority.substring(domain.length()));
+        }
+        String host = uri.getHost();
+        int port = uri.getPort();
+        if (host == null || host.endsWith(".") || host.length() > 253 || port == 0 || port > 65535) {
             throw new IllegalArgumentException();
         }
         int standardPort = secure ? 443 : 80;
-        int port = standardPort;
-        if (colon >= 0) {
-            String number = authority.substring(colon + 1);
-            if (!number.matches("[0-9]{1,5}")) throw new IllegalArgumentException();
-            port = Integer.parseInt(number);
-            if (port < 1 || port > 65535) throw new IllegalArgumentException();
-        }
-        return (secure ? "https://" : "http://") + host + (port == standardPort ? "" : ":" + port);
+        String origin = (secure ? "https://" : "http://") + host.toLowerCase(Locale.ROOT);
+        return port < 0 || port == standardPort ? origin : origin + ":" + port;
     }
 
     private static String parsePath(URI ascii) {

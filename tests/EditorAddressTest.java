@@ -38,9 +38,24 @@ public final class EditorAddressTest {
         checkMatch(local, false, "http://127.0.0.1/editor");
         equal("http://127.0.0.1:8080/editor", EditorAddress.parse("http://127.0.0.1:8080/editor").url);
 
+        EditorAddress remote = EditorAddress.parse("HTTP://Example.org:80/editor");
+        equal("http://example.org/editor", remote.url);
+        checkMatch(remote, true, "http://example.org/editor?lang=en");
+        checkMatch(remote, false, "https://example.org/editor");
+        checkMatch(remote, false, "http://example.org:8080/editor");
+        checkMatch(local, false, "http://localhost.example.org/editor");
+        EditorAddress lan = EditorAddress.parse("http://192.168.1.10:8080/sub/codeEditor");
+        equal("http://192.168.1.10:8080", lan.origin);
+        equal("http://192.168.1.10:8080/sub/local-executor/", lan.executorBase());
+
+        equal("http://[::1]/editor", EditorAddress.parse("http://[::1]/editor").url);
+        EditorAddress ipv6 = EditorAddress.parse("http://[2001:db8::1]:8080/editor");
+        equal("http://[2001:db8::1]:8080", ipv6.origin);
+        checkMatch(ipv6, false, "http://[2001:db8::1]:8081/editor");
+        equal("http://xn--fsqu00a.org:8080/editor", EditorAddress.parse("http://例子.org:8080/editor").url);
+
         for (String invalid : new String[] {
                 "", "   ", "example.org/editor", "//example.org/editor", "https:///editor",
-                "http://example.org/", "http://localhost.example.org/", "http://127.0.0.1.example.org/",
                 "file:///editor", "javascript:alert(1)", "ftp://localhost/editor",
                 "https://user:password@example.org/", "https://user@example.org/",
                 "https://example.org/a/../editor", "https://example.org/%2e%2e/editor",

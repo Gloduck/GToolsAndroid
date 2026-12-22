@@ -52,6 +52,15 @@ test('匹配主域和子域，包含规则可以补充地址，排除规则优�
     assert.equal(calls.length, 3);
 });
 
+test('局域网 HTTP 网页按协议和端口匹配用户脚本', () => {
+    const calls = [];
+    const script = {id: 'lan', matches: ['http://192.168.1.10:8080/*'], run: () => calls.push('lan')};
+    inject([script], 'http://192.168.1.10:8080/page');
+    inject([script], 'https://192.168.1.10:8080/page');
+    inject([script], 'http://192.168.1.10:8081/page');
+    assert.deepEqual(calls, ['lan']);
+});
+
 test('按文档阶段执行，加载完成后不会重复注入', async () => {
     const calls = [];
     const {document} = inject(['document-start', 'document-end', 'document-idle'].map(runAt => ({

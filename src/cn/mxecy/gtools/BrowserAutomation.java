@@ -65,7 +65,7 @@ final class BrowserAutomation {
     private String url(JSONObject args) {
         String url = args.optString("url").trim();
         if (!BrowserTabs.allowedUrl(url)) {
-            throw new IllegalArgumentException(getString(R.string.browser_unsupported_url));
+            throw new IllegalArgumentException(getString(R.string.web_url_required));
         }
         return url;
     }
